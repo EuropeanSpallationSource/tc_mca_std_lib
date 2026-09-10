@@ -3,7 +3,10 @@
   <DUT Name="ST_SafetyFunctionIn" Id="{8070dc95-c87f-07f6-3fb8-b169434ba19a}">
     <Declaration><![CDATA[TYPE ST_SafetyFunctionIn :
 STRUCT
-    byRaw : BYTE;
+    bitEnabled: BIT;
+    bitReady: BIT; //Input TRUE, ready for RESET
+    bitFault: BIT; //Specific to this safety function
+    bitStart: BIT; //Status of start signal
 END_STRUCT
 END_TYPE
 ]]></Declaration>
