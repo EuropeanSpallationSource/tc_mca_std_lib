@@ -6,13 +6,13 @@ STRUCT
     bMovingWithValveOn: BOOL; //Moving with valve on status
     bMovingWithValveOff: BOOL; //Moving with valve off status
     bInPositionValveOn: BOOL; //In valve on position status
-    bInPositionValveOff: BOOL; //In valve off postion status
+    bInPositionValveOff: BOOL; //In valve off position status
     fTimeElapsedMovingWithValveOn: REAL; //Elapsed time while moving with valve on
     fTimeElapsedMovingWithValveOff: REAL; //Elapsed time while moving with valve off
     bSolenoid14Active: BOOL; //Status valve solenoid 14 (valve on)
     bSolenoid12Active: BOOL; //Status valve solenoid 12 (valve off)
     sStatus: STRING; //Pneumatic cylinder current status
-    bInterlocked: BOOL; //Interlock siganl active
+    bInterlocked: BOOL; //Interlock signal active
     bPSSPermitOK: BOOL; //Status of the PSS permit signal
     bSafetyPermissionMissing: BOOL; //Status of Safety permission missing signal
     bAirPressureLow: BOOL; //Warning bit for the Low air pressure value
