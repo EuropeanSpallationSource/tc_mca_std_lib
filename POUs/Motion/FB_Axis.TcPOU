@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="utf-8"?>
+﻿<?xml version="1.0" encoding="utf-8"?>
 <TcPlcObject Version="1.1.0.1">
   <POU Name="FB_Axis" Id="{beb60ab5-3bf2-0ae6-2037-f6d7e95a54b2}" SpecialFunc="None">
     <Declaration><![CDATA[//Function block to run a virtual drive with Nc
@@ -866,7 +866,8 @@ END_FOR
 ]]></Declaration>
       <Implementation>
         <ST><![CDATA[stMcStatusTempDisable := mControl_TemperatureDisable(_stAxis.stConfig.bEnableTemperatureDisable);
-IF  _stAxis.stStatus.bHighTempAxisDisabled THEN
+
+IF _stAxis.stStatus.bHighTempAxisDisabled OR NOT _stAxis.stInputs.bSafetyPermission THEN
     _stAxis.stControl.bEnable := FALSE;
 END_IF
 
