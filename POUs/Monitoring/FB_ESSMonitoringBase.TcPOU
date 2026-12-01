@@ -312,8 +312,7 @@ FOR i := 1 TO nMAX_ALARMS DO
     mAlarmActive(i := i, bUpdatedExtraMessage := asExtraMessage[i] <> asExtraMessageOld[i]);
 
     //Set the alarm LEDs according to first occurrence
-    IF NOT bLedActive
-        AND astAlarmList[i].bLedActive THEN
+    IF NOT bLedActive AND astAlarmList[i].bLedActive THEN
         bLedActive := TRUE;
         stMonitorLed.eErrorLED := astAlarmList[i].eErrorLED;
         stMonitorLed.eStatusLED := astAlarmList[i].eStatusLED;

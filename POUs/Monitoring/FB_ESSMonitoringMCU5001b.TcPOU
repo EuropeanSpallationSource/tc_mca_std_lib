@@ -79,7 +79,7 @@ IF iSafetyController <> 0 THEN
     bEStopReleased := iSafetyController.EStopOK;
 ELSE
     bEStopReleased := bEStop_OK;
-END_IF;
+END_IF
 ]]></ST>
       </Implementation>
     </Method>

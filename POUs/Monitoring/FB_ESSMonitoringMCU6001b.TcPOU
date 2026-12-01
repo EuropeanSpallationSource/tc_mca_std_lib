@@ -69,6 +69,8 @@ bErrorAcknowledgeLED := ErrorAcknowledgeLED;
 bStatusLED := StatusLED;
 bEStopLED := EStopLED;
 bErrorLED := ErrorLED;
+
+bEStopReleased := TRUE;
 ]]></ST>
       </Implementation>
     </Method>
