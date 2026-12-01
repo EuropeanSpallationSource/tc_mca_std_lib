@@ -24,7 +24,7 @@ VAR
     bPSSPermitMissing: BOOL;
     bInterlockRequest: BOOL;
 
-    tonInitializeTimer: TON := (PT := tINIT);
+    tonInitializeTimer: TON := (IN := TRUE, PT := tINIT);
 
     _eError: E_PneumaticAxisErrors := E_PneumaticAxisErrors.eNoError; //Current error, use property eError to GET/SET
     tonErrorAutoReset: TON := (PT := tAUTO_ERROR_RESET);
@@ -222,16 +222,7 @@ VAR_INPUT
 END_VAR
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[//Try to set initial state to standstill on init
-IF tonInitializeTimer.Q THEN
-    IF abEndSwitch[eVALVE_OFF]
-        OR abEndSwitch[eVALVE_ON]
-    THEN
-        eNextState := E_PneumaticAxisState.eInPosition;
-    END_IF
-END_IF
-
-//Change to next state, if no error present
+        <ST><![CDATA[//Change to next state, if no error present
 IF bErrorPresent
     AND (eState <> E_PneumaticAxisState.eInterlocked)
 THEN
@@ -465,6 +456,9 @@ _stStatus.fTimeElapsedMovingWithValveOn := afElapsedTime[eVALVE_ON];
 
 _stStatus.bSolenoid12Active :=
     _stPneumaticAxis.stPneumaticAxisOutputs.bSolenoid12On;
+
+//Interlock
+_stStatus.bInterlocked := (eState = E_PneumaticAxisState.eInterlocked);
 
 //Error
 _stStatus.bError := bErrorPresent;
