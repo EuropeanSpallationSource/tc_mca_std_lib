@@ -8,8 +8,8 @@ TYPE E_CommandHandlerState :
     eIdle := 0,
     eWaitPermits := 1, //Waiting for Airpad, Brake, Interlocks
     eStabilizeNC := 2, //Waiting for configurable nCommandHandlerWaitCycles
-    eReleaseCommand := 3, //Setting bInternalExecute and move permit flags
-    eReleaseNonMoveCommand := 4, //Setting bInternalExecute when no movement is expected
+    eReleasePhysicalMove := 3, //Setting bInternalExecute and move permit flags
+    eReleaseLogicalMove := 4, //Setting bInternalExecute when no physical movement is expected
     eWaitForMotionStart := 5, //Waiting for bMoving, bDone, or bError
     eError := 99
 );
