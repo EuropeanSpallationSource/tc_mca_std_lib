@@ -24,7 +24,7 @@ VAR
     bPSSPermitMissing: BOOL;
     bInterlockRequest: BOOL;
 
-    tonInitializeTimer: TON := (PT := tINIT);
+    tonInitializeTimer: TON := (IN := TRUE, PT := tINIT);
 
     _eError: E_PneumaticAxisErrors := E_PneumaticAxisErrors.eNoError; //Current error, use property eError to GET/SET
     tonErrorAutoReset: TON := (PT := tAUTO_ERROR_RESET);
@@ -465,6 +465,9 @@ _stStatus.fTimeElapsedMovingWithValveOn := afElapsedTime[eVALVE_ON];
 
 _stStatus.bSolenoid12Active :=
     _stPneumaticAxis.stPneumaticAxisOutputs.bSolenoid12On;
+
+//Interlock
+_stStatus.bInterlocked := (eState = E_PneumaticAxisState.eInterlocked);
 
 //Error
 _stStatus.bError := bErrorPresent;
