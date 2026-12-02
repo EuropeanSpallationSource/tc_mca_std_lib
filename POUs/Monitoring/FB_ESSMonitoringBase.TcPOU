@@ -256,7 +256,7 @@ CASE astAlarmList[i].nErrorID OF
     nAlarmBitNumber.5 := TRUE;
     301, 302, 303, 304, 305, 306, 307, 308:
     nAlarmBitNumber.6 := TRUE;
-    501, 502, 511, 512:
+    501:
     nAlarmBitNumber.7 := TRUE;
     101:
     nAlarmBitNumber.8 := TRUE;
