@@ -6,8 +6,8 @@ TYPE ST_SafetyOutputGroups :
 STRUCT
     nMotorAxisCount: UINT;
     nPneumaticAxisCount: UINT;
-    anMotorAxisID: ARRAY[1..GVL_APP.nAXIS_NUM] OF UINT;
-    anPneumaticAxisID: ARRAY[1..GVL_APP.nPNEUMATIC_AXIS_NUM] OF UINT;
+    anMotorAxisID: ARRAY[1..MAX(1, GVL_APP.nAXIS_NUM)] OF UINT;
+    anPneumaticAxisID: ARRAY[1..MAX(1, GVL_APP.nPNEUMATIC_AXIS_NUM)] OF UINT;
     bEnableSO: BOOL;
 END_STRUCT
 END_TYPE

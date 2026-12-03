@@ -7,6 +7,8 @@ STRUCT
     bHeartbeat: BOOL; //Bit 0: PLC heartbeat signal, looped back by the PNOZ.
     bPLC_OK: BOOL; //Bit 1: PLC reports OK status.
     bErrorAcknowledge: BOOL; //Bit 2: acknowledgment command to clear applicable cabinet faults.
+    bSTOFbk: BOOL; //Bit 6: STO Feedback
+    bSTO_OK: BOOL; //Bit 7: STO status
 END_STRUCT
 END_TYPE
 ]]></Declaration>
