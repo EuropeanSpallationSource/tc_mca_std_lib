@@ -1,27 +1,26 @@
 ﻿<?xml version="1.0" encoding="utf-8"?>
 <TcPlcObject Version="1.1.0.1">
   <POU Name="FB_MotionSafety" Id="{32c0b629-628f-083b-3fb5-c7c412be053b}" SpecialFunc="None">
-    <Declaration><![CDATA[FUNCTION_BLOCK FB_MotionSafety IMPLEMENTS I_SafetyProvider
+    <Declaration><![CDATA[FUNCTION_BLOCK FB_MotionSafety IMPLEMENTS I_SafetyController
 VAR_INPUT
     bEnable: BOOL;
-    astSafetyOutputGroups: ARRAY[1..GVL_APP.nNUM_OF_SAFETY_OUTPUT_GROUPS] OF ST_SafetyOutputGroups;
+    astSafetyOutputGroups: ARRAY[1..MAX(1, GVL_APP.nNUM_OF_SAFETY_OUTPUT_GROUPS)] OF ST_SafetyOutputGroups;
+    astTechnosoftAxes: ARRAY[1..MAX(1, GVL_APP.nNUM_OF_TECHNOSOFT)] OF ST_Technosoft;
+    astTechnosoftMotionError: ARRAY[1..MAX(1, GVL_APP.nNUM_OF_TECHNOSOFT)] OF ST_TechnosoftMotionError;
 END_VAR
 VAR_OUTPUT
-    bMCC_OK: BOOL;
+    bWDOG_IPC_PNOZ_OK: BOOL; //Watchdog between IPC and PNOZ (safety controller)
     bMotionEnableAllowed: BOOL;
     bMCCWatchdogFault: BOOL;
 END_VAR
 VAR_IN_OUT
     stSafety: ST_Safety;
+    abLED: ARRAY[1..MAX(1, GVL_APP.nNUM_OF_SAFETY_ZONE_LEDS)] OF BOOL;
 END_VAR
 VAR
     _bEStopOK: BOOL;
-    _bSTO_OK: BOOL;
-    _bReadFromSafetyController: BOOL;
 
-    i: UINT := 1; //Index for loops
-    ftrigAxisEnableAllowed: F_TRIG;
-    rtrigAxisEnableAllowed: R_TRIG;
+    nIndex: UINT := 1; //Index for loops
 
     //Heartbeat
     tHeartbeatElapsed: TIME;
@@ -29,7 +28,8 @@ VAR
     bMCCHeartbeatInOld: BOOL;
     bMCCHeartbeatInit: BOOL;
 
-    fbSafetyAcknowledgeLedPulse: FB_PulseGenerator;
+    fbSafetyAcknowledgeLED: FB_PulseGenerator;
+    fbSafetyZoneLED: FB_PulseGenerator;
 
     bInitPNOZ: BOOL := TRUE;
     fbPNOZData: FB_PNOZData; //Reads project and device data via table-segment requests.
@@ -44,18 +44,13 @@ VAR
     stPNOZEtherCATOut AT %Q*: ST_PNOZEtherCATOut; //Raw EtherCAT output of RxPDO
 
     {attribute 'TcLinkTo' :=  'TIID^Device 2 (EtherCAT)^KF509 (PNOZ m ES EtherCAT)^WcState^WcState'}
-    bWcStateInvalid AT %I*: BOOL; //Working counter state
+    bWcState AT %I*: BOOL;
 
     {attribute 'TcLinkTo' :=  'TIID^Device 2 (EtherCAT)^KF509 (PNOZ m ES EtherCAT)^InfoData^State'}
     nEtherCATState AT %I*: UINT; //State of EtherCAT slave
     sEtherCATState: STRING(10); //String to map states
 
-    //Motion error registers from the Technosoft drives
-    {attribute 'TcLinkTo' := '[1] := TIID^Device 2 (EtherCAT)^TA701 (iPOS8020 BX-CAT)^Transmit PDO 3 mapping parameters^Motion Error Register;
-                              [2] := TIID^Device 2 (EtherCAT)^TA702 (iPOS8020 BX-CAT)^Transmit PDO 3 mapping parameters^Motion Error Register'}
-    astTechnosoftMotionError AT %I*: ARRAY[1..GVL_APP.nNUM_OF_TECHNOSOFT] OF ST_TechnosoftMotionError;
-
-    {attribute 'TcLinkTo' := 'TIID^Device 2 (EtherCAT)^KF201 (EK1100)^KF207 (EL2014)^DIG Outputs^Channel 3^Output'}
+    {attribute 'TcLinkTo' := 'TIID^Device 2 (EtherCAT)^KF201 (EK1100)^KF208 (EL2014)^DIG Outputs^Channel 3^Output'}
     bSafetyAcknowledgeLED AT %Q*: BOOL; //Cabinet status indicator
 
     tonDeviceLEDFlash: TON;
@@ -69,7 +64,7 @@ VAR CONSTANT
 END_VAR
 ]]></Declaration>
     <Implementation>
-      <ST><![CDATA[ IF NOT fbPNOZData.bInitDone THEN
+      <ST><![CDATA[IF NOT fbPNOZData.bInitDone THEN
     fbPNOZData(
     bInit := bInitPNOZ,
     nReturnedTable := stPNOZEtherCATIn.nTableNumber,
@@ -80,16 +75,14 @@ END_VAR
     );
 END_IF
 
-_bReadFromSafetyController := bEnable;
-stSafety.stIn.stPNOZCommDiag.bWcStateInvalid := bWcStateInvalid;
+stSafety.stIn.stPNOZCommDiag.bWcStateInvalid := bWcState;
 stSafety.stIn.stPNOZCommDiag.nEtherCATState := nEtherCATState;
 
-IF NOT bEnable OR bWcStateInvalid THEN
+IF NOT bEnable OR bWcState THEN
     bMotionEnableAllowed := FALSE; //Withdraw general motion permission
     _bEStopOK := FALSE; //Do not publish stale OK states
-    _bSTO_OK := FALSE;
 
-    bMCC_OK := mCheckMCCHeartbeat(
+    bWDOG_IPC_PNOZ_OK := mCheckMCCHeartbeat(
         bEnable := FALSE,
         bHeartbeatIn := FALSE,
         tTaskCycleTime := tPLC_CYCLE_TIME,
@@ -101,17 +94,17 @@ IF NOT bEnable OR bWcStateInvalid THEN
     ); //Reset heartbeat generation and watchdog memory
 
     stSafety.stOut.stMCCStatus.bErrorAcknowledge := FALSE; //Clear fault-acknowledge command
-    mGeneralMotionPermission();
+    mMotionPermission(stSafetyIn := stSafety.stIn); //Process falling edge of motion permission
+    mSafetyZoneLED(abLED := abLED);
     RETURN;
 END_IF;
 
 mReadInputs(stSafetyIn := stSafety.stIn);
-
-mMCCStatus(stSafetyData := stSafety); //Heartbeat generation, MCC watchdog check
-//mTechnosoftStatus(stSafetyData := stSafety);
-
-mUpdateFaultFeedback(stSafetyData := stSafety); //Fault/Err Ack. handshake
-mGeneralMotionPermission();
+mMCCStatus(stSafety := stSafety); //Heartbeat generation and MCC watchdog check
+mMotionPermission(stSafetyIn := stSafety.stIn);
+mSTOFeedback(stSafety := stSafety);
+mSafetyZoneLED(abLED := abLED);
+mUpdateFaultFeedback(stSafety := stSafety); //Fault/Err Ack. handshake
 ]]></ST>
     </Implementation>
     <Property Name="EStopOK" Id="{091ff546-d8eb-0d5e-357d-a3cab02108c2}">
@@ -204,63 +197,21 @@ mCheckMCCHeartbeat := NOT bWatchdogFault;
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="mGeneralMotionPermission" Id="{8f13f9d3-ef1f-059d-2fc4-3b84e90fdf14}">
-      <Declaration><![CDATA[METHOD mGeneralMotionPermission
-VAR
-    nAxis: UINT;
-    nPneumaticAxis: UINT;
-    nGroup: UINT;
-    nIndex: UINT;
-    nAxisID: UINT;
-END_VAR
-]]></Declaration>
-      <Implementation>
-        <ST><![CDATA[//Apply global permission to all motor axes
-FOR nAxis := 1 TO GVL_APP.nAXIS_NUM DO
-    GVL.astAxes[nAxis].stInputs.bSafetyPermission := bMotionEnableAllowed;
-END_FOR
-
-//Apply global permission to all pneumatic axes
-FOR nPneumaticAxis := 1 TO GVL_APP.nPNEUMATIC_AXIS_NUM DO
-    GVL.astPneumaticAxes[nPneumaticAxis].stPneumaticAxisInputs.bSafetyPermission := bMotionEnableAllowed;
-END_FOR
-
-//Apply additional group restrictions (depends on local motion permission)
-FOR nGroup := 1 TO GVL_APP.nNUM_OF_SAFETY_OUTPUT_GROUPS DO
-    FOR nIndex := 1 TO astSafetyOutputGroups[nGroup].nMotorAxisCount DO
-        nAxisID := astSafetyOutputGroups[nGroup].anMotorAxisID[nIndex];
-
-        GVL.astAxes[nAxisID].stInputs.bSafetyPermission :=
-            GVL.astAxes[nAxisID].stInputs.bSafetyPermission
-            AND astSafetyOutputGroups[nGroup].bEnableSO;
-    END_FOR
-
-    FOR nIndex := 1 TO astSafetyOutputGroups[nGroup].nPneumaticAxisCount DO
-        nAxisID := astSafetyOutputGroups[nGroup].anPneumaticAxisID[nIndex];
-
-        GVL.astPneumaticAxes[nAxisID].stPneumaticAxisInputs.bSafetyPermission :=
-            GVL.astPneumaticAxes[nAxisID].stPneumaticAxisInputs.bSafetyPermission
-            AND astSafetyOutputGroups[nGroup].bEnableSO;
-    END_FOR
-END_FOR
-]]></ST>
-      </Implementation>
-    </Method>
     <Method Name="mMCCStatus" Id="{da68ec2d-29dc-00ac-2b8b-5553d64c487d}">
       <Declaration><![CDATA[METHOD mMCCStatus
 VAR_IN_OUT
-    stSafetyData: ST_Safety;
+    stSafety: ST_Safety;
 END_VAR
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[bMCC_OK := mCheckMCCHeartbeat(
+        <ST><![CDATA[bWDOG_IPC_PNOZ_OK := mCheckMCCHeartbeat(
     bEnable := TRUE,
-    bHeartbeatIn := stSafetyData.stIn.stMCCStatus.bHeartbeat,
+    bHeartbeatIn := stSafety.stIn.stMCCStatus.bHeartbeat,
     tTaskCycleTime := tPLC_CYCLE_TIME,
     tHeartbeatPeriod := tHEARTBEAT_PERIOD,
     fHeartbeatPW := cHEARTBEAT_PW,
     tWatchdogTime := tMCC_WATCHDOG_TIME,
-    bHeartbeatOut => stSafetyData.stOut.stMCCStatus.bHeartbeat,
+    bHeartbeatOut => stSafety.stOut.stMCCStatus.bHeartbeat,
     bWatchdogFault => bMCCWatchdogFault
 );
 
@@ -275,8 +226,77 @@ ELSE
 END_CASE
 
 bMotionEnableAllowed :=
-    stSafetyData.stIn.stMCCStatus.bEStopOK
-    AND bMCC_OK;
+    stSafety.stIn.stMCCStatus.bEStopOK
+    AND bWDOG_IPC_PNOZ_OK;
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="mMotionPermission" Id="{f84bcdd9-b467-000a-0154-7c66341ecb1b}">
+      <Declaration><![CDATA[METHOD mMotionPermission
+VAR
+    nAxis: UINT;
+    nPneumaticAxis: UINT;
+    nGroup: UINT;
+    nIndex: UINT;
+    nAxisID: UINT;
+END_VAR
+VAR_INPUT
+    stSafetyIn: ST_SafetyIn;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[//Apply global permission to all motor axes
+IF GVL_APP.nAXIS_NUM <> 0 THEN
+    FOR nAxis := 1 TO GVL_APP.nAXIS_NUM DO
+        GVL.astAxes[nAxis].stInputs.bSafetyPermission :=
+            bMotionEnableAllowed;
+    END_FOR
+END_IF
+
+//Apply global permission to all pneumatic axes
+IF GVL_APP.nPNEUMATIC_AXIS_NUM <> 0 THEN
+    FOR nAxis := 1 TO GVL_APP.nPNEUMATIC_AXIS_NUM DO
+        GVL.astPneumaticAxes[nAxis].stPneumaticAxisInputs.bSafetyPermission :=
+            bMotionEnableAllowed;
+    END_FOR
+END_IF
+
+FOR nGroup := 1 TO GVL_APP.nNUM_OF_SAFETY_OUTPUT_GROUPS DO
+    //Require group permission in local mode
+    astSafetyOutputGroups[nGroup].bEnableSO :=
+        bMotionEnableAllowed
+        AND (stSafetyIn.stMCCStatus.bRemote
+        OR stSafetyIn.astContactorGroups[nGroup].bSOEnable);
+
+    //Apply group permission to mapped motor axes
+    FOR nIndex := 1 TO astSafetyOutputGroups[nGroup].nMotorAxisCount DO
+        nAxisID := astSafetyOutputGroups[nGroup].anMotorAxisID[nIndex];
+
+        GVL.astAxes[nAxisID].stInputs.bSafetyPermission :=
+            GVL.astAxes[nAxisID].stInputs.bSafetyPermission
+            AND astSafetyOutputGroups[nGroup].bEnableSO;
+    END_FOR
+
+    //Apply group permission to mapped pneumatic axes
+    FOR nIndex := 1 TO astSafetyOutputGroups[nGroup].nPneumaticAxisCount DO
+        nAxisID := astSafetyOutputGroups[nGroup].anPneumaticAxisID[nIndex];
+
+        GVL.astPneumaticAxes[nAxisID].stPneumaticAxisInputs.bSafetyPermission :=
+            GVL.astPneumaticAxes[nAxisID].stPneumaticAxisInputs.bSafetyPermission
+            AND astSafetyOutputGroups[nGroup].bEnableSO;
+    END_FOR
+END_FOR
+
+//Apply STO restrictions
+IF GVL_APP.nNUM_OF_TECHNOSOFT <> 0 THEN
+    FOR nIndex := 1 TO GVL_APP.nNUM_OF_TECHNOSOFT DO
+        nAxisID := astTechnosoftAxes[nIndex].nAxisID;
+
+        GVL.astAxes[nAxisID].stInputs.bSafetyPermission :=
+            GVL.astAxes[nAxisID].stInputs.bSafetyPermission
+            AND NOT astTechnosoftAxes[nIndex].stMotionError.bSTOActive;
+    END_FOR
+END_IF
 ]]></ST>
       </Implementation>
     </Method>
@@ -298,6 +318,13 @@ tonDeviceLEDFlash(
 
 IF tonDeviceLEDFlash.Q THEN
     bDeviceLEDFlashOn := NOT bDeviceLEDFlashOn;
+END_IF
+
+IF GVL_APP.nNUM_OF_TECHNOSOFT <> 0 THEN
+    FOR nIndex := 1 TO GVL_APP.nNUM_OF_TECHNOSOFT DO
+        stSafetyIn.astTechnosoftMotionError[nIndex] := astTechnosoftMotionError[nIndex];
+        astTechnosoftAxes[nIndex].stMotionError := astTechnosoftMotionError[nIndex];
+    END_FOR
 END_IF
 
 //Common cabinet status: input bytes 00..01.
@@ -447,83 +474,109 @@ FOR nIndex := 1 TO GVL_APP.nMAX_DIAGNOSTIC_ELEMENTS DO
         stPNOZEtherCATDiagIn.astDiagnosticElementsIn[nIndex].nLow.b6;
 END_FOR
 
-//Motion error registers from the Technosoft drives.
-IF GVL_APP.nNUM_OF_TECHNOSOFT <> 0 THEN
-    FOR nIndex := 1 TO GVL_APP.nNUM_OF_TECHNOSOFT DO
-        stSafetyIn.astTechnosoftMotionError[nIndex] :=
-            astTechnosoftMotionError[nIndex];
-    END_FOR
-END_IF
 
 //Used internally in this function block.
 _bEStopOK := stSafetyIn.stMCCStatus.bEStopOK;
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="mTechnosoftStatus" Id="{84e199c5-d03a-07aa-3ac5-dfb44e9a37dd}">
-      <Declaration><![CDATA[METHOD mTechnosoftStatus
+    <Method Name="mSafetyZoneLED" Id="{5b707ae9-8e29-0461-257f-55e80c91404f}">
+      <Declaration><![CDATA[METHOD mSafetyZoneLED
 VAR_IN_OUT
-    stSafetyData: ST_Safety;
+    abLED: ARRAY[1..MAX(1, GVL_APP.nNUM_OF_SAFETY_ZONE_LEDS)] OF BOOL;
 END_VAR
 VAR
-    nAxes: UINT;
+    nLED: UINT;
+    bLEDState: BOOL;
 END_VAR
-
-
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[//Evaluate Technosoft STO states and motion errors
-stSafetyData.stOut.bSTOActive := FALSE;
-stSafetyData.stOut.bTechnosoftMotionErrors := FALSE;
+        <ST><![CDATA[IF GVL_APP.nNUM_OF_SAFETY_ZONE_LEDS = 0 THEN
+    RETURN;
+END_IF
 
+//Flash when the safety system is unavailable
+fbSafetyZoneLED(
+    bEnable := NOT bWDOG_IPC_PNOZ_OK,
+    tFlashPeriod := T#1000MS,
+    tOffTime := T#100MS,
+    tOnTime := T#100MS,
+    nFlashCount := 3,
+    bOut => bLEDState
+);
+
+//Otherwise indicate local mode
+IF bWDOG_IPC_PNOZ_OK THEN
+    bLEDState := NOT stSafety.stIn.stMCCStatus.bRemote;
+END_IF
+
+//Apply the indication to all configured LEDs
+FOR nLED := 1 TO GVL_APP.nNUM_OF_SAFETY_ZONE_LEDS DO
+    abLED[nLED] := bLEDState;
+END_FOR
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="mSTOFeedback" Id="{c47ef691-6d52-0732-2b66-07b0bdb08124}">
+      <Declaration><![CDATA[METHOD mSTOFeedback
+VAR_IN_OUT
+    stSafety: ST_Safety;
+END_VAR
+VAR
+    nAxis: UINT;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[//Initialize aggregated drive feedback
+stSafety.stOut.bSTOActive := FALSE;
+stSafety.stOut.bTechnosoftMotionErrors := FALSE;
+
+//Evaluate configured Technosoft drives
 IF GVL_APP.nNUM_OF_TECHNOSOFT <> 0 THEN
-    FOR nAxes := 1 TO GVL_APP.nNUM_OF_TECHNOSOFT DO
-        stSafetyData.stOut.bSTOActive :=
-            stSafetyData.stOut.bSTOActive
-            OR stSafetyData.stIn.astTechnosoftMotionError[nAxes].bSTOActive;
+    FOR nAxis := 1 TO GVL_APP.nNUM_OF_TECHNOSOFT DO
+        stSafety.stOut.bSTOActive :=
+            stSafety.stOut.bSTOActive
+            OR stSafety.stIn.astTechnosoftMotionError[nAxis].bSTOActive;
 
-        stSafetyData.stOut.bTechnosoftMotionErrors :=
-            stSafetyData.stOut.bTechnosoftMotionErrors
-            OR F_TechnosoftErrorActive(stError := stSafetyData.stIn.astTechnosoftMotionError[nAxes]);
+        stSafety.stOut.bTechnosoftMotionErrors :=
+            stSafety.stOut.bTechnosoftMotionErrors
+            OR F_TechnosoftErrorActive(
+                stError := stSafety.stIn.astTechnosoftMotionError[nAxis]
+            );
     END_FOR
 END_IF
 
-IF GVL_APP.nNUM_OF_TECHNOSOFT <> 0 THEN
-//    stSafetyData.stSafetyOut.stMCCStatusOut.bSTOFbk :=
-//        stSafetyData.stSafetyOut.bSTOActive; //TRUE when any Technosoft drive reports STO active
-
-//    stSafetyData.stSafetyOut.stMCCStatusOut.bSTO_OK :=
-//        NOT stSafetyData.stSafetyOut.bTechnosoftMotionErrors; //Preserve the existing no-motion-error feedback
-END_IF
+//Publish aggregated feedback to the safety controller
+stSafety.stOut.stMCCStatus.bSTOFbk := stSafety.stOut.bSTOActive;
+stSafety.stOut.stMCCStatus.bSTO_OK := NOT stSafety.stOut.bTechnosoftMotionErrors;
 ]]></ST>
       </Implementation>
     </Method>
     <Method Name="mUpdateFaultFeedback" Id="{8d545eee-7262-0343-278e-9ff04052f842}">
       <Declaration><![CDATA[METHOD mUpdateFaultFeedback
 VAR_IN_OUT
-    stSafetyData: ST_Safety;
+    stSafety: ST_Safety;
 END_VAR
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[//Fault feedback to safety controller.
-stSafetyData.stOut.stMCCStatus.bErrorAcknowledge :=
-    stSafetyData.stIn.stMCCStatus.bFault;
+        <ST><![CDATA[//Fault feedback to safety controller
+stSafety.stOut.stMCCStatus.bErrorAcknowledge := stSafety.stIn.stMCCStatus.bFault;
 
 //Watchdog fault: triple flash. Acknowledgment required: single flash.
-fbSafetyAcknowledgeLedPulse(
-    bEnable := bMCCWatchdogFault OR stSafetyData.stIn.stMCCStatus.bAcknowledgeRequired,
+fbSafetyAcknowledgeLED(
+    bEnable := bMCCWatchdogFault OR stSafety.stIn.stMCCStatus.bAcknowledgeRequired,
     tFlashPeriod := T#1S,
     tOffTime := SEL(bMCCWatchdogFault, T#500MS, T#100MS),
     tOnTime := SEL(bMCCWatchdogFault, T#500MS, T#100MS),
     nFlashCount := SEL(bMCCWatchdogFault, 1, 3)
 );
 
-//Watchdog fault or acknowledgment required: use flashing output.
-IF bMCCWatchdogFault OR stSafetyData.stIn.stMCCStatus.bAcknowledgeRequired THEN
-    bSafetyAcknowledgeLED := fbSafetyAcknowledgeLedPulse.bOut;
-ELSE
-    bSafetyAcknowledgeLED := stSafetyData.stIn.stMCCStatus.bFault; //Fault only: solid. No fault: off.
-END_IF
+//Fault only: solid. No fault or flashing request: off.
+bSafetyAcknowledgeLED := SEL(
+    bMCCWatchdogFault OR stSafety.stIn.stMCCStatus.bAcknowledgeRequired,
+    stSafety.stIn.stMCCStatus.bFault,
+    fbSafetyAcknowledgeLED.bOut
+);
 ]]></ST>
       </Implementation>
     </Method>
@@ -539,55 +592,26 @@ stPNOZEtherCATOut.nMCCStatus := WORD#0;
 
 //Encode common cabinet commands.
 stPNOZEtherCATOut.nMCCStatus.0 := stSafetyOut.stMCCStatus.bHeartbeat;
-
 stPNOZEtherCATOut.nMCCStatus.1 := stSafetyOut.stMCCStatus.bPLC_OK;
-
 stPNOZEtherCATOut.nMCCStatus.2 := stSafetyOut.stMCCStatus.bErrorAcknowledge;
+stPNOZEtherCATOut.nMCCStatus.6 := stSafetyOut.stMCCStatus.bSTOFbk;
+stPNOZEtherCATOut.nMCCStatus.7 := stSafetyOut.stMCCStatus.bSTO_OK;
 
 //No custom commands are currently defined.
 stPNOZEtherCATOut.nMCCCustomStatus := WORD#0;
 
 //Digital outputs are currently unused.
-FOR i := 1 TO SIZEOF(stPNOZEtherCATOut.anDigitalOutputs) DO
-    stPNOZEtherCATOut.anDigitalOutputs[i] := BYTE#0;
+FOR nIndex := 1 TO SIZEOF(stPNOZEtherCATOut.anDigitalOutputs) DO
+    stPNOZEtherCATOut.anDigitalOutputs[nIndex] := BYTE#0;
 END_FOR
 
 //Safe output groups are currently unused.
-FOR i := 1 TO SIZEOF(stPNOZEtherCATOut.anSafeOutputGroups) DO
-    stPNOZEtherCATOut.anSafeOutputGroups[i] := BYTE#0;
+FOR nIndex := 1 TO SIZEOF(stPNOZEtherCATOut.anSafeOutputGroups) DO
+    stPNOZEtherCATOut.anSafeOutputGroups[nIndex] := BYTE#0;
 END_FOR
 
-//Preserve the existing internal STO assignment.
-_bSTO_OK := stSafetyOut.bSTOActive;
 ]]></ST>
       </Implementation>
     </Method>
-    <Property Name="ReadFromSafetyController" Id="{344a7c9b-f2eb-0925-0d9c-4061d58174aa}">
-      <Declaration><![CDATA[PROPERTY ReadFromSafetyController : BOOL
-]]></Declaration>
-      <Get Name="Get" Id="{63255920-86e1-0734-0991-0089eb4d820b}">
-        <Declaration><![CDATA[VAR
-END_VAR
-]]></Declaration>
-        <Implementation>
-          <ST><![CDATA[ReadFromSafetyController :=_bReadFromSafetyController;
-]]></ST>
-        </Implementation>
-      </Get>
-    </Property>
-    <Property Name="STO_OK" Id="{d243bd90-4f74-01d6-15d5-b8656588b41a}">
-      <Declaration><![CDATA[PROPERTY STO_OK : BOOL
-]]></Declaration>
-      <Get Name="Get" Id="{6aaebc09-0854-0576-2784-59a76f893781}">
-        <Declaration><![CDATA[VAR
-END_VAR
-]]></Declaration>
-        <Implementation>
-          <ST><![CDATA[STO_OK := _bSTO_OK;
-
-]]></ST>
-        </Implementation>
-      </Get>
-    </Property>
   </POU>
 </TcPlcObject>
