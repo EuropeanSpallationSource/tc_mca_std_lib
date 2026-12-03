@@ -3,35 +3,35 @@
   <POU Name="FB_ZoneMonitoring" Id="{4c541b3f-0d68-09b3-36df-efceff1f6c20}" SpecialFunc="None">
     <Declaration><![CDATA[FUNCTION_BLOCK FB_ZoneMonitoring
 VAR_INPUT
-    iSafetyProvider: I_SafetyProvider;
+    iSafetyController: I_SafetyController;
     stSafety: ST_Safety;
 END_VAR
 VAR_OUTPUT
-    aErrorID: ARRAY[1..nMAX_ALARMS] OF INT;
-    aErrorMsg: ARRAY[1..nMAX_ALARMS] OF STRING;
+    anErrorID: ARRAY[1..nMAX_ALARMS] OF INT;
+    asErrorMsg: ARRAY[1..nMAX_ALARMS] OF STRING;
     nAlarmGrpBitNumber: UDINT;
 END_VAR
 VAR
-    tonInitDelay: TON := (IN := TRUE, PT := tINIT_DELAY);
     _bSafetyAcknowledgeButton: BOOL;
     _bSafetyAcknowledgeLED: BOOL;
-    _bEStopReleased: BOOL;
     _bEStopLED: BOOL;
+
+    bEStopReleased: BOOL;
 
     astAlarmList: ARRAY [1..nMAX_ALARMS] OF ST_MonitoringAlarm := [
 (*[1]*)(nErrorID := 106, sErrorMsg := 'EtherCAT PNOZ is not ok', eStatusLED := E_MonitorLed.eSteady, eErrorLED := E_MonitorLed.eUndefined),
-(*[2]*)(nErrorID := 107, sErrorMsg := 'Zone fault', eStatusLED := E_MonitorLed.eSteady, eErrorLED := E_MonitorLed.eUndefined),
+(*[2]*)(nErrorID := 107, sErrorMsg := 'Motion safety zone fault', eStatusLED := E_MonitorLed.eSteady, eErrorLED := E_MonitorLed.eUndefined),
 (*[3]*)(nErrorID := 108, sErrorMsg := 'Watchdog triggered (missing heartbeat), safety zone down', eStatusLED := E_MonitorLed.eSteady, eErrorLED := E_MonitorLed.eUndefined),
 (*[4]*)(nErrorID := 502, sErrorMsg := 'E-Stop active', eStatusLED := E_MonitorLed.eSteady, eErrorLED := E_MonitorLed.eUndefined, eEStopLED := E_MonitorLed.eSteady, bLedAutoReset := TRUE)
 ];
 
-    aTempErrorID: ARRAY [1..nMAX_ALARMS] OF INT;
-    aTempErrorMsg: ARRAY [1..nMAX_ALARMS] OF STRING;
+    anTempErrorID: ARRAY [1..nMAX_ALARMS] OF INT;
+    asTempErrorMsg: ARRAY [1..nMAX_ALARMS] OF STRING;
 
-    nAlarmCnt: INT;
+    nAlarmCount: UINT;
     nAlarmBitNumber: UDINT;
 
-    aExtraMessage: ARRAY[1..nMAX_ALARMS] OF STRING := [nMAX_ALARMS('')];
+    asExtraMessage: ARRAY[1..nMAX_ALARMS] OF STRING := [nMAX_ALARMS('')];
 
     //Ethercat PNOZ device state
     bPNOZWatchdogTriggered: BOOL;
@@ -41,11 +41,8 @@ VAR
     bPNOZSlaveSafeOP: BOOL;
     bPNOZSlaveError: BOOL;
 
-    //Data from the safety controller
-    _EStopReleased: BOOL;
-    _STOReleased: BOOL;
-
-    fbSafetyAcknowledgeButtonTrig: R_TRIG;
+    tonInitDelay: TON := (IN := TRUE, PT := tINIT_DELAY);
+    rtrigSafetyAcknowledgeButton: R_TRIG;
 END_VAR
 
 VAR CONSTANT
@@ -58,6 +55,8 @@ VAR CONSTANT
     nDIAGNOSTIC_ERROR_BASE: UINT := 800; //Diagnostic element 1 receives error ID 801.
     nDIAGNOSTIC_SAFETY_ALARMS: UINT := nDIAGNOSTIC_ALARM_OFFSET + TO_UINT(E_DiagnosticElements.eCount) - 1;
 END_VAR
+
+
 ]]></Declaration>
     <Implementation>
       <ST><![CDATA[tonInitDelay();
@@ -70,28 +69,6 @@ mLink();
 mMonitorAlarms();
 ]]></ST>
     </Implementation>
-    <Property Name="EStopReleased" Id="{b6e46bf5-e187-0482-3cb2-d4df4d4c3416}">
-      <Declaration><![CDATA[PROPERTY PUBLIC EStopReleased : BOOL
-]]></Declaration>
-      <Get Name="Get" Id="{3762badc-347c-0515-1247-decd5569535b}">
-        <Declaration><![CDATA[VAR
-END_VAR
-]]></Declaration>
-        <Implementation>
-          <ST><![CDATA[EStopReleased := _bEStopReleased;
-]]></ST>
-        </Implementation>
-      </Get>
-      <Set Name="Set" Id="{4682ac96-7fe1-0504-14f3-eb80a56a6812}">
-        <Declaration><![CDATA[VAR
-END_VAR
-]]></Declaration>
-        <Implementation>
-          <ST><![CDATA[_bEStopReleased := EStopReleased;
-]]></ST>
-        </Implementation>
-      </Set>
-    </Property>
     <Method Name="mAlarmActive" Id="{593bf7f2-9177-06be-12a8-f4b9e9c62e4a}">
       <Declaration><![CDATA[METHOD mAlarmActive
 VAR_INPUT
@@ -121,13 +98,13 @@ IF NOT astAlarmList[i].bAlarmActive THEN
     RETURN;
 END_IF
 
-nAlarmCnt := nAlarmCnt + 1;
-aTempErrorID[nAlarmCnt] := astAlarmList[i].nErrorID;
-aTempErrorMsg[nAlarmCnt] := CONCAT(astAlarmList[i].sErrorMsg, aExtraMessage[i]);
+nAlarmCount := nAlarmCount + 1;
+anTempErrorID[nAlarmCount] := astAlarmList[i].nErrorID;
+asTempErrorMsg[nAlarmCount] := CONCAT(astAlarmList[i].sErrorMsg, asExtraMessage[i]);
 
 mPrintErrorMessage(
     bPrintLog := aFbErrorTrig[i].Q OR bUpdatedExtraMessage,
-    sErrorMessage := aTempErrorMsg[nAlarmCnt],
+    sErrorMessage := asTempErrorMsg[nAlarmCount],
     nErrorID := astAlarmList[i].nErrorID,
     nIndex := i);
 
@@ -178,12 +155,9 @@ END_FOR
       <Declaration><![CDATA[METHOD mLink
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[IF iSafetyProvider <> 0 THEN
-    _EStopReleased := iSafetyProvider.EStopOK;
-    _STOReleased := iSafetyProvider.STO_OK;
+        <ST><![CDATA[IF iSafetyController <> 0 THEN
+    bEStopReleased := iSafetyController.EStopOK;
 END_IF;
-
-EStopReleased := _EStopReleased;
 ]]></ST>
       </Implementation>
     </Method>
@@ -204,19 +178,19 @@ VAR_INST
 END_VAR
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[fbSafetyAcknowledgeButtonTrig(CLK:=_bSafetyAcknowledgeButton);
+        <ST><![CDATA[rtrigSafetyAcknowledgeButton(CLK:=_bSafetyAcknowledgeButton);
 mSetResetAlarmsLeds(stSafety.stOut);
 
 //Reset before loop
-nAlarmCnt := 0;
+nAlarmCount := 0;
 nAlarmBitNumber := 0;
-MEMSET(ADR(aTempErrorID), 0, SIZEOF(aTempErrorID));
-MEMSET(ADR(aTempErrorMsg), 0, SIZEOF(aTempErrorMsg));
+MEMSET(ADR(anTempErrorID), 0, SIZEOF(anTempErrorID));
+MEMSET(ADR(asTempErrorMsg), 0, SIZEOF(asTempErrorMsg));
 bLedActive := FALSE;
 
 FOR i := 1 TO nMAX_ALARMS DO
     //Handle log prints, alarm bits and prepare alarm LEDs
-    mAlarmActive(i := i, bUpdatedExtraMessage := aExtraMessage[i] <> aExtraMessageOld[i]);
+    mAlarmActive(i := i, bUpdatedExtraMessage := asExtraMessage[i] <> aExtraMessageOld[i]);
 
     //Set the alarm LEDs according to first occurrence
     IF NOT bLedActive
@@ -232,11 +206,11 @@ FOR i := 1 TO nMAX_ALARMS DO
     END_IF
 END_FOR
 
-aExtraMessageOld := aExtraMessage; //Save last messages for next iteration
+aExtraMessageOld := asExtraMessage; //Save last messages for next iteration
 
 //Copy to output variables
-aErrorID := aTempErrorID;
-aErrorMsg := aTempErrorMsg;
+anErrorID := anTempErrorID;
+asErrorMsg := asTempErrorMsg;
 nAlarmGrpBitNumber := nAlarmBitNumber;
 
 //Handle LED blinking
@@ -308,7 +282,7 @@ END_IF
 
 stAlarmList.bAlarmActive := FALSE;
 
-IF stAlarmList.bLedAutoReset OR fbSafetyAcknowledgeButtonTrig.Q THEN
+IF stAlarmList.bLedAutoReset OR rtrigSafetyAcknowledgeButton.Q THEN
     stAlarmList.bLedActive := FALSE;
 END_IF
 ]]></ST>
@@ -339,8 +313,7 @@ FOR nIndex := 1 TO (TO_UINT(E_DiagnosticElements.eCount) - 1) DO
 
         mSetReset(
             stAlarmList := astAlarmList[nAlarmIndex],
-            bOk := NOT stSafety.stIn.astDiagnosticElement[nIndex].bSafe
-        );
+            bOk := NOT stSafety.stIn.astDiagnosticElement[nIndex].bSafe);
     END_IF
 END_FOR
 
