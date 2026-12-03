@@ -235,7 +235,7 @@ FOR nGroup := 1 TO GVL_APP.nNUM_OF_SAFETY_OUTPUT_GROUPS DO
             AND astSafetyOutputGroups[nGroup].bEnableSO;
     END_FOR
 
-    FOR nIndex := 1 TO Motion_Safety.astSafetyOutputGroups[nGroup].nPneumaticAxisCount DO
+    FOR nIndex := 1 TO astSafetyOutputGroups[nGroup].nPneumaticAxisCount DO
         nAxisID := astSafetyOutputGroups[nGroup].anPneumaticAxisID[nIndex];
 
         GVL.astPneumaticAxes[nAxisID].stPneumaticAxisInputs.bSafetyPermission :=
