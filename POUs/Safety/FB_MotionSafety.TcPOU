@@ -44,10 +44,10 @@ VAR
     stPNOZEtherCATOut AT %Q*: ST_PNOZEtherCATOut; //Raw EtherCAT output of RxPDO
 
     {attribute 'TcLinkTo' :=  'TIID^Device 2 (EtherCAT)^KF509 (PNOZ m ES EtherCAT)^WcState^WcState'}
-    bWcState AT %I*: BOOL;
+    bWcState AT %I*: BOOL; //FALSE = Valid real-time communication in the last cycle, TRUE = Invalid real-time communication
 
     {attribute 'TcLinkTo' :=  'TIID^Device 2 (EtherCAT)^KF509 (PNOZ m ES EtherCAT)^InfoData^State'}
-    nEtherCATState AT %I*: UINT; //State of EtherCAT slave
+    nEtherCATState AT %I*: UINT; //State of EtherCAT slave, 8 = Slave in ‘OP’ state
     sEtherCATState: STRING(10); //String to map states
 
     {attribute 'TcLinkTo' := 'TIID^Device 2 (EtherCAT)^KF201 (EK1100)^KF208 (EL2014)^DIG Outputs^Channel 3^Output'}
@@ -64,16 +64,18 @@ VAR CONSTANT
 END_VAR
 ]]></Declaration>
     <Implementation>
-      <ST><![CDATA[IF NOT fbPNOZData.bInitDone THEN
-    fbPNOZData(
-    bInit := bInitPNOZ,
-    nReturnedTable := stPNOZEtherCATIn.nTableNumber,
-    nReturnedSegment := stPNOZEtherCATIn.nSegmentNumber,
-    anSegmentData := stPNOZEtherCATIn.anSegmentByte,
-    nRequestedTable => stPNOZEtherCATOut.nTableNumber,
-    nRequestedSegment => stPNOZEtherCATOut.nSegmentNumber
-    );
-END_IF
+      <ST><![CDATA[//Reset on communication loss and restart when OP is restored
+bInitPNOZ := bEnable AND NOT bWcState AND NOT bMCCWatchdogFault AND (nEtherCATState = 8);
+
+fbPNOZData(
+bInit := bInitPNOZ,
+nReturnedTable := stPNOZEtherCATIn.nTableNumber,
+nReturnedSegment := stPNOZEtherCATIn.nSegmentNumber,
+anSegmentData := stPNOZEtherCATIn.anSegmentByte,
+nRequestedTable => stPNOZEtherCATOut.nTableNumber,
+nRequestedSegment => stPNOZEtherCATOut.nSegmentNumber
+);
+
 
 stSafety.stIn.stPNOZCommDiag.bWcStateInvalid := bWcState;
 stSafety.stIn.stPNOZCommDiag.nEtherCATState := nEtherCATState;
@@ -96,6 +98,7 @@ IF NOT bEnable OR bWcState THEN
     stSafety.stOut.stMCCStatus.bErrorAcknowledge := FALSE; //Clear fault-acknowledge command
     mMotionPermission(stSafetyIn := stSafety.stIn); //Process falling edge of motion permission
     mSafetyZoneLED(abLED := abLED);
+    bInitPNOZ := TRUE;
     RETURN;
 END_IF;
 
