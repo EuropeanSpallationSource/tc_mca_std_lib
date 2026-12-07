@@ -15,9 +15,8 @@ VAR_OUTPUT
     //Table request sent through the existing EtherCAT mapping
     nRequestedTable: USINT;
     nRequestedSegment: USINT;
-
-    bInitDone: BOOL;
     stData: ST_PNOZData; //Decoded module and project information
+    bInitDone: BOOL;
 END_VAR
 
 VAR
@@ -45,7 +44,23 @@ VAR
 END_VAR
 ]]></Declaration>
     <Implementation>
-      <ST><![CDATA[mRequestTableSegment();
+      <ST><![CDATA[//Reset the reading sequence when disabled
+IF NOT bInit THEN
+    bInitDone := FALSE;
+    eStep := eBaseUnit;
+    nModuleIndex := 1;
+    nSegmentIndex := 0;
+    nRequestedTable := 0;
+    nRequestedSegment := 0;
+    RETURN;
+END_IF
+
+//Keep completed data until a new initialization is requested
+IF bInitDone THEN
+    RETURN;
+END_IF
+
+mRequestTableSegment();
 
 //Wait for a matching response
 IF (nReturnedTable <> nRequestedTable)
