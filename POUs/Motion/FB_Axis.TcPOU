@@ -38,6 +38,7 @@ VAR
 
     fbMoveModulo: MC_MoveModulo;
     fbMoveModulo2: MC_MoveModulo;
+    eActiveMoveModulo: (eMoveModulo1, eMoveModulo2) := eMoveModulo1;
     stMcStatusMoveModulo: ST_McStatus;
 
     fbBacklashCompensation: MC_BacklashCompensation;
@@ -110,8 +111,6 @@ VAR
     fbStopFinishedRiseEdge: R_TRIG;
     fbHaltFinishedRiseEdge: R_TRIG;
     fbResetFinishedRiseEdge: R_TRIG;
-    fbModMovDyn1RiseEdge: R_TRIG;
-    fbModMovDyn2RiseEdge: R_TRIG;
 
     bInternalExecute: BOOL := FALSE;
     bEnableCmdOld: BOOL := FALSE;
@@ -1213,10 +1212,15 @@ END_CASE
       <Declaration><![CDATA[METHOD mMove_MoveModulo : ST_McStatus
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[IF _stAxis.stStatus.eInternalMotionCommand = E_MotionFunctions.eMoveModulo THEN
-    fbMoveModulo.Execute := bInternalExecute;
-    IF fbMoveModulo.Execute AND fbMoveModulo.Busy THEN
+        <ST><![CDATA[IF _stAxis.stStatus.eInternalMotionCommand = E_MotionFunctions.eMoveModulo
+    AND bInternalExecute
+THEN
+    IF NOT fbMoveModulo.Busy THEN
+        fbMoveModulo.Execute := TRUE;
+        eActiveMoveModulo := eMoveModulo1;
+    ELSE
         fbMoveModulo2.Execute := TRUE;
+        eActiveMoveModulo := eMoveModulo2;
     END_IF
 END_IF
 
@@ -1231,34 +1235,35 @@ fbMoveModulo2.Velocity := ABS(_stAxis.stControl.fVelocity);
 fbMoveModulo2.Acceleration := _stAxis.stControl.fAcceleration;
 fbMoveModulo2.Deceleration := _stAxis.stControl.fDeceleration;
 
-// Call both move absolute FB
+// Call both move modulo FBs
 fbMoveModulo(Axis := _stAxis.Axis);
 fbMoveModulo.Execute := FALSE;
 fbMoveModulo2(Axis := _stAxis.Axis);
 fbMoveModulo2.Execute := FALSE;
 
-// Status bits
+// Status bits (Active/Busy for both instances, final statuses from active instance only)
 mMove_MoveModulo.Active := fbMoveModulo.Active OR fbMoveModulo2.Active;
-mMove_MoveModulo.Done := fbMoveModulo.Done OR fbMoveModulo2.Done;
 mMove_MoveModulo.Busy := fbMoveModulo.Busy OR fbMoveModulo2.Busy;
-mMove_MoveModulo.Error := fbMoveModulo.Error OR fbMoveModulo2.Error;
 
-// Capture the CommandAborted for first scan if the other absolute move overtakes the current
-fbModMovDyn1RiseEdge(CLK:= fbMoveModulo.Busy AND fbMoveModulo2.CommandAborted, Q=>);
-fbModMovDyn2RiseEdge(CLK:= fbMoveModulo2.Busy AND fbMoveModulo.CommandAborted, Q=>);
-mMove_MoveModulo.CommandAborted := (fbMoveModulo.CommandAborted AND NOT fbModMovDyn2RiseEdge.Q)
-                                    OR (fbMoveModulo2.CommandAborted AND NOT fbModMovDyn1RiseEdge.Q);
+CASE eActiveMoveModulo OF
+    eMoveModulo1:
+        mMove_MoveModulo.Done := fbMoveModulo.Done;
+        mMove_MoveModulo.Error := fbMoveModulo.Error;
+        mMove_MoveModulo.CommandAborted := fbMoveModulo.CommandAborted;
+        IF fbMoveModulo.Error THEN
+            _stAxis.stError.nMoveModuloErrorID := fbMoveModulo.ErrorID;
+            mMove_MoveModulo.ErrorID := fbMoveModulo.ErrorID;
+        END_IF
 
-// Error IDs
-IF fbMoveModulo.Error THEN
-    _stAxis.stError.nMoveModuloErrorID := fbMoveModulo.ErrorID; //Set the error
-    mMove_MoveModulo.ErrorID := fbMoveModulo.ErrorID;
-END_IF
-
-IF fbMoveModulo2.Error THEN
-    _stAxis.stError.nMoveModuloErrorID := fbMoveModulo2.ErrorID; //Set the error
-    mMove_MoveModulo.ErrorID := fbMoveModulo2.ErrorID;
-END_IF
+    eMoveModulo2:
+        mMove_MoveModulo.Done := fbMoveModulo2.Done;
+        mMove_MoveModulo.Error := fbMoveModulo2.Error;
+        mMove_MoveModulo.CommandAborted := fbMoveModulo2.CommandAborted;
+        IF fbMoveModulo2.Error THEN
+            _stAxis.stError.nMoveModuloErrorID := fbMoveModulo2.ErrorID;
+            mMove_MoveModulo.ErrorID := fbMoveModulo2.ErrorID;
+        END_IF
+END_CASE
 ]]></ST>
       </Implementation>
     </Method>
