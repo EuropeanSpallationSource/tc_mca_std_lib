@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="utf-8"?>
+﻿<?xml version="1.0" encoding="utf-8"?>
 <TcPlcObject Version="1.1.0.1">
   <POU Name="FB_Axis" Id="{beb60ab5-3bf2-0ae6-2037-f6d7e95a54b2}" SpecialFunc="None">
     <Declaration><![CDATA[//Function block to run a virtual drive with Nc
@@ -27,6 +27,7 @@ VAR
 
     fbMoveAbsolute: MC_MoveAbsolute;
     fbMoveAbsolute2: MC_MoveAbsolute;
+    eActiveMoveAbsolute: (eMoveAbsolute1, eMoveAbsolute2) := eMoveAbsolute1;
     stMcStatusMoveAbsolute: ST_McStatus;
 
     fbMoveRelative: MC_MoveRelative;
@@ -37,6 +38,7 @@ VAR
 
     fbMoveModulo: MC_MoveModulo;
     fbMoveModulo2: MC_MoveModulo;
+    eActiveMoveModulo: (eMoveModulo1, eMoveModulo2) := eMoveModulo1;
     stMcStatusMoveModulo: ST_McStatus;
 
     fbBacklashCompensation: MC_BacklashCompensation;
@@ -109,23 +111,29 @@ VAR
     fbStopFinishedRiseEdge: R_TRIG;
     fbHaltFinishedRiseEdge: R_TRIG;
     fbResetFinishedRiseEdge: R_TRIG;
-    fbAbsMovDyn1RiseEdge: R_TRIG;
-    fbAbsMovDyn2RiseEdge: R_TRIG;
-    fbModMovDyn1RiseEdge: R_TRIG;
-    fbModMovDyn2RiseEdge: R_TRIG;
 
     bInternalExecute: BOOL := FALSE;
     bEnableCmdOld: BOOL := FALSE;
     bEnabledOld: BOOL := FALSE;
     bEnableAmpCmd: BOOL := FALSE;
+
+    //astMcStatus slot (5..9) currently owning bDone/bCommandAborted; 0 while no motion command has been released yet
+    nActiveMotionIndex: UINT := 0;
 END_VAR
 
 VAR CONSTANT
     nRATIO_DENOMINATOR_DEFAULT: UINT := 1;
     nNO_GEARING: UINT := 0;
-    nFIRST_ARRAY_INDEX_MOVE_COMMANDS: UINT := 5; //Used for the FOR loops for the Busy, Done, Command Aborted Status
-    nLAST_ARRAY_INDEX_MOVE_COMMANDS: UINT := 15; //Used for the FOR loops for Done
+    nFIRST_ARRAY_INDEX_BUSY: UINT := 5; //Used for the FOR loop for the Busy status
+    nFIRST_ARRAY_INDEX_NON_MOVE_COMMANDS: UINT := 10; //Used for the FOR loops for Done, Command Aborted Status
+    nLAST_ARRAY_INDEX_MOVE_COMMANDS: UINT := 15; //Used for the FOR loop for Done
     nMCSTATUS_ARRAY_SIZE: UINT := 19;
+
+    nID_MOVE_ABSOLUTE: UINT := 5;
+    nID_MOVE_RELATIVE: UINT := 6;
+    nID_MOVE_VELOCITY: UINT := 7;
+    nID_MOVE_MODULO: UINT := 8;
+    nID_HOME: UINT := 9;
     nMULTI_MASTER_MAX_AXES: UINT := 4;
 END_VAR
 ]]></Declaration>
@@ -172,11 +180,11 @@ astMcStatus[1] := ADR(stMcStatusPower);
 astMcStatus[2] := ADR(stMcStatusStop);
 astMcStatus[3] := ADR(stMcStatusHalt);
 astMcStatus[4] := ADR(stMcStatusReset);
-astMcStatus[5] := ADR(stMcStatusMoveAbsolute);
-astMcStatus[6] := ADR(stMcStatusMoveRelative);
-astMcStatus[7] := ADR(stMcStatusMoveVelocity);
-astMcStatus[8] := ADR(stMcStatusMoveModulo);
-astMcStatus[9] := ADR(stMcStatusHome);
+astMcStatus[nID_MOVE_ABSOLUTE] := ADR(stMcStatusMoveAbsolute);
+astMcStatus[nID_MOVE_RELATIVE] := ADR(stMcStatusMoveRelative);
+astMcStatus[nID_MOVE_VELOCITY] := ADR(stMcStatusMoveVelocity);
+astMcStatus[nID_MOVE_MODULO] := ADR(stMcStatusMoveModulo);
+astMcStatus[nID_HOME] := ADR(stMcStatusHome);
 astMcStatus[10] := ADR(stMcStatusGearInMultiMaster);
 astMcStatus[11] := ADR(stMcStatusGearOut);
 astMcStatus[12] := ADR(stMcStatusReadParameter);
@@ -370,19 +378,19 @@ END_VAR
 
 VAR
     bCommandAborted: BOOL;
+    nMotionIndex: UINT; //astMcStatus slot for the incoming command this scan; 0 if not a CommandHandler motion command
 END_VAR
 
 VAR_INST
     eState: E_CommandHandlerState := E_CommandHandlerState.eIdle;
     eLatchedCommand: E_MotionFunctions;
+    nLatchedMotionIndex: UINT := 0; //astMcStatus slot matching eLatchedCommand, computed once at accept-time
     bInternalWaitingForMovePermit: BOOL := FALSE;
     bInternalMovePermit: BOOL := FALSE;
     bInternalReleasedMoveCmd: BOOL := FALSE;
     nWaitCounter: UINT := 0;
     RTRIG_Execute: R_TRIG;
-    FTRIG_Moving: F_TRIG;
     TON_CommandHandlerTimeout: TON;
-    RTRIG_ReleasedMoveCommand: R_TRIG;
     TON_LatchReleasedCommandStatus: TON;
     TON_DisableAxis: TON;
     RTRIG_DisableAxis: R_TRIG;
@@ -391,36 +399,64 @@ END_VAR
       <Implementation>
         <ST><![CDATA[//State machine for command handling
 RTRIG_Execute(CLK := _stAxis.stControl.bExecute);
-RTRIG_ReleasedMoveCommand(CLK := bInternalReleasedMoveCmd);
 
 CASE eState OF
     E_CommandHandlerState.eIdle:
         IF RTRIG_Execute.Q THEN
             CASE _stAxis.stControl.eCommand OF
-                E_MotionFunctions.eMoveAbsolute,
-                E_MotionFunctions.eMoveRelative,
-                E_MotionFunctions.eMoveVelocity,
-                E_MotionFunctions.eMoveModulo,
-                E_MotionFunctions.eGearInMultiMaster,
-                E_MotionFunctions.eGearOut,
-                E_MotionFunctions.eHome :
-                    eLatchedCommand := _stAxis.stControl.eCommand;
-                    nWaitCounter := 0;
-                    _stAxis.stStatus.bCommandHandlerTimeoutError := FALSE;
+                E_MotionFunctions.eMoveAbsolute:
+                    nMotionIndex := nID_MOVE_ABSOLUTE;
+                E_MotionFunctions.eMoveRelative:
+                    nMotionIndex := nID_MOVE_RELATIVE;
+                E_MotionFunctions.eMoveVelocity:
+                    nMotionIndex := nID_MOVE_VELOCITY;
+                E_MotionFunctions.eMoveModulo:
+                    nMotionIndex := nID_MOVE_MODULO;
+                E_MotionFunctions.eHome:
+                    nMotionIndex := nID_HOME;
+                ELSE
+                    nMotionIndex := 0; //Not a CommandHandler motion command - ignore
+            END_CASE
 
+            IF nMotionIndex <> 0 THEN
+                eLatchedCommand := _stAxis.stControl.eCommand;
+                //No motion FB owns bDone/bCommandAborted while the new command buffers in the CommandHandler
+                nActiveMotionIndex := 0;
+                nLatchedMotionIndex := nMotionIndex;
+                nWaitCounter := 0;
+                _stAxis.stStatus.bCommandHandlerTimeoutError := FALSE;
+                _stAxis.stError.nCommandHandlerErrorID := 0;
+                _stAxis.stControl.bHalt := FALSE;
+
+                IF _stAxis.stControl.eCommand = E_MotionFunctions.eHome
+                    AND (_stAxis.stConfig.eHomeSeq = E_HomingRoutines.eHomeDirect
+                    OR _stAxis.stConfig.eHomeSeq = E_HomingRoutines.eNoHoming)
+                THEN
+                    eState := E_CommandHandlerState.eReleaseLogicalMove;
+                ELSE
                     IF _stAxis.stConfig.bAutoEnable THEN
                         _stAxis.stControl.bEnable := TRUE;
                     END_IF
                     eState := E_CommandHandlerState.eWaitPermits;
-            END_CASE
+                END_IF
+            END_IF
         END_IF
 
     E_CommandHandlerState.eWaitPermits:
         IF (bPermitRequired AND bAxisPermittedToMove)
             OR NOT bPermitRequired
-            OR (bPermitRequired AND NOT _stAxis.stConfig.bAutoEnable AND NOT _stAxis.stStatus.bEnabled) THEN
-
-            eState := E_CommandHandlerState.eStabilizeNC;
+        THEN
+            //Already under a valid permit
+            IF bInternalMovePermit AND _stAxis.stStatus.bMoving THEN
+                eState := E_CommandHandlerState.eReleasePhysicalMove;
+            ELSE
+                eState := E_CommandHandlerState.eStabilizeNC;
+            END_IF
+        ELSIF bPermitRequired
+            AND NOT _stAxis.stConfig.bAutoEnable
+            AND NOT _stAxis.stStatus.bEnabled
+        THEN
+            eState := E_CommandHandlerState.eReleasePhysicalMove;
         END_IF
 
     E_CommandHandlerState.eStabilizeNC:
@@ -429,67 +465,89 @@ CASE eState OF
              eState := E_CommandHandlerState.eWaitPermits;
              nWaitCounter := 0;
         ELSIF nWaitCounter >= _stAxis.stConfig.nCommandHandlerWaitCycles THEN
-            eState := E_CommandHandlerState.eReleaseCommand;
+            eState := E_CommandHandlerState.eReleasePhysicalMove;
         ELSE
             nWaitCounter := nWaitCounter + 1;
         END_IF
 
-    E_CommandHandlerState.eReleaseCommand:
+    E_CommandHandlerState.eReleasePhysicalMove:
         _stAxis.stStatus.eInternalMotionCommand := eLatchedCommand;
         bInternalExecute := TRUE;
         bInternalMovePermit := TRUE;
         bInternalReleasedMoveCmd := TRUE;
+        //This motion FB now owns bDone/bCommandAborted until the next command is accepted
+        nActiveMotionIndex := nLatchedMotionIndex;
         eState := E_CommandHandlerState.eWaitForMotionStart;
+
+    E_CommandHandlerState.eReleaseLogicalMove:
+        _stAxis.stStatus.eInternalMotionCommand := eLatchedCommand;
+        bInternalExecute := TRUE;
+        //Home released directly (eHomeDirect / eNoHoming) also owns bDone/bCommandAborted
+        nActiveMotionIndex := nLatchedMotionIndex;
+        eState := E_CommandHandlerState.eIdle;
 
     E_CommandHandlerState.eWaitForMotionStart:
         IF _stAxis.stStatus.bMoving
-            OR _stAxis.stStatus.bDone
-            OR _stAxis.stStatus.bError THEN
+            OR _stAxis.Axis.Status.HomingBusy
+        THEN
+            eState := E_CommandHandlerState.eIdle;
+        ELSIF _stAxis.stStatus.bDone
+            OR _stAxis.stStatus.bCommandAborted
+            OR _stAxis.stStatus.bError
+            OR _stAxis.stStatus.nErrorID <> 0
+        THEN
             eState := E_CommandHandlerState.eIdle;
         END_IF
 
 END_CASE
 
-bInternalWaitingForMovePermit := (eState = E_CommandHandlerState.eWaitPermits OR eState = E_CommandHandlerState.eStabilizeNC);
-
 TON_CommandHandlerTimeout(
-    IN := bInternalWaitingForMovePermit,
+    IN := (eState = E_CommandHandlerState.eWaitPermits
+        OR eState = E_CommandHandlerState.eStabilizeNC
+        OR eState = E_CommandHandlerState.eWaitForMotionStart),
     PT := _stAxis.stConfig.tCommandHandlerTimeout);
 
-TON_LatchReleasedCommandStatus(IN := bInternalReleasedMoveCmd, PT := T#1S);
-
 IF TON_CommandHandlerTimeout.Q THEN
+    IF eState = E_CommandHandlerState.eWaitForMotionStart THEN
+        _stAxis.stControl.bHalt := TRUE; // never leave a released move running under an error
+    END_IF
     eState := E_CommandHandlerState.eIdle;
-    bInternalWaitingForMovePermit := FALSE;
-    bInternalMovePermit := FALSE;
-    bInternalReleasedMoveCmd := FALSE;
     _stAxis.stStatus.bCommandHandlerTimeoutError := TRUE;
 END_IF
 
-IF _stAxis.stControl.bHalt
-    OR _stAxis.stControl.bStop THEN
-    bCommandAborted := bInternalWaitingForMovePermit;
+IF _stAxis.stControl.bHalt OR _stAxis.stControl.bStop THEN
+    bCommandAborted := (eState = E_CommandHandlerState.eWaitPermits
+        OR eState = E_CommandHandlerState.eStabilizeNC);
     eState := E_CommandHandlerState.eIdle;
-    bInternalWaitingForMovePermit := FALSE;
+END_IF
+
+IF _stAxis.stStatus.bError THEN
+    eState := E_CommandHandlerState.eIdle;
+END_IF
+
+bInternalWaitingForMovePermit :=
+    (eState = E_CommandHandlerState.eWaitPermits
+    OR eState = E_CommandHandlerState.eStabilizeNC);
+
+IF _stAxis.stStatus.bError
+    OR (eState <> E_CommandHandlerState.eWaitForMotionStart
+    AND NOT _stAxis.stStatus.bMoving
+    AND NOT _stAxis.Axis.Status.HomingBusy)
+THEN
     bInternalMovePermit := FALSE;
     bInternalReleasedMoveCmd := FALSE;
 END_IF
 
-FTRIG_Moving(CLK :=
-    (_stAxis.stStatus.bMoving AND NOT _stAxis.Axis.Status.HomingBusy)
-    OR _stAxis.Axis.Status.HomingBusy);
-
-IF FTRIG_Moving.Q
-    OR _stAxis.stStatus.bError THEN
-    eState := E_CommandHandlerState.eIdle;
-    bInternalWaitingForMovePermit := FALSE;
-    bInternalMovePermit := FALSE;
+TON_LatchReleasedCommandStatus(IN := bInternalReleasedMoveCmd, PT := T#1S);
+IF TON_LatchReleasedCommandStatus.Q THEN
     bInternalReleasedMoveCmd := FALSE;
 END_IF
 
 TON_DisableAxis(
     IN := _stAxis.stConfig.bAutoDisable
         AND _stAxis.stStatus.bEnabled
+        AND NOT _stAxis.stStatus.bMoving
+        AND NOT _stAxis.Axis.Status.HomingBusy
         AND NOT bInternalWaitingForMovePermit
         AND NOT bInternalMovePermit
         AND NOT bInternalReleasedMoveCmd,
@@ -498,14 +556,6 @@ RTRIG_DisableAxis(CLK := TON_DisableAxis.Q);
 IF RTRIG_DisableAxis.Q
     AND _stAxis.stConfig.bAutoDisable THEN
     _stAxis.stControl.bEnable := FALSE;
-END_IF
-
-IF RTRIG_ReleasedMoveCommand.Q THEN
-    bInternalReleasedMoveCmd := TRUE;
-END_IF
-
-IF TON_LatchReleasedCommandStatus.Q THEN
-    bInternalReleasedMoveCmd := FALSE;
 END_IF
 
 bWaitingForMovePermit := bInternalWaitingForMovePermit;
@@ -1101,10 +1151,15 @@ END_IF
       <Declaration><![CDATA[METHOD mMove_MoveAbsolute : ST_McStatus
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[IF _stAxis.stStatus.eInternalMotionCommand = E_MotionFunctions.eMoveAbsolute THEN
-    fbMoveAbsolute.Execute := bInternalExecute;
-    IF fbMoveAbsolute.Execute AND fbMoveAbsolute.Busy THEN
+        <ST><![CDATA[IF _stAxis.stStatus.eInternalMotionCommand = E_MotionFunctions.eMoveAbsolute
+    AND bInternalExecute
+THEN
+    IF NOT fbMoveAbsolute.Busy THEN
+        fbMoveAbsolute.Execute := TRUE;
+        eActiveMoveAbsolute := eMoveAbsolute1;
+    ELSE
         fbMoveAbsolute2.Execute := TRUE;
+        eActiveMoveAbsolute := eMoveAbsolute2;
     END_IF
 END_IF
 
@@ -1119,7 +1174,6 @@ fbMoveAbsolute2.Velocity := ABS(_stAxis.stControl.fVelocity);
 fbMoveAbsolute2.Acceleration := _stAxis.stControl.fAcceleration;
 fbMoveAbsolute2.Deceleration := _stAxis.stControl.fDeceleration;
 
-
 // Call both move absolute FB
 fbMoveAbsolute(Axis := _stAxis.Axis);
 fbMoveAbsolute2(Axis := _stAxis.Axis);
@@ -1128,29 +1182,29 @@ fbMoveAbsolute2(Axis := _stAxis.Axis);
 fbMoveAbsolute.Execute := FALSE;
 fbMoveAbsolute2.Execute := FALSE;
 
-
-// STATUS bits
+// Status bits (Active/Busy for both instances, final statuses from active instance only)
 mMove_MoveAbsolute.Active := fbMoveAbsolute.Active OR fbMoveAbsolute2.Active;
-mMove_MoveAbsolute.Done := fbMoveAbsolute.Done OR fbMoveAbsolute2.Done;
 mMove_MoveAbsolute.Busy := fbMoveAbsolute.Busy OR fbMoveAbsolute2.Busy;
-mMove_MoveAbsolute.Error := fbMoveAbsolute.Error OR fbMoveAbsolute2.Error;
 
+CASE eActiveMoveAbsolute OF
+    eMoveAbsolute1:
+        mMove_MoveAbsolute.Done := fbMoveAbsolute.Done;
+        mMove_MoveAbsolute.Error := fbMoveAbsolute.Error;
+        mMove_MoveAbsolute.CommandAborted := fbMoveAbsolute.CommandAborted;
+        IF fbMoveAbsolute.Error THEN
+            _stAxis.stError.nMoveAbsoluteErrorID := fbMoveAbsolute.ErrorID;
+            mMove_MoveAbsolute.ErrorID := fbMoveAbsolute.ErrorID;
+        END_IF
 
-// Capture the CommandAborted for first scan if the other absolute move overtakes the current
-fbAbsMovDyn1RiseEdge(CLK:= fbMoveAbsolute.Busy AND fbMoveAbsolute2.CommandAborted, Q=>);
-fbAbsMovDyn2RiseEdge(CLK:= fbMoveAbsolute2.Busy AND fbMoveAbsolute.CommandAborted, Q=>);
-mMove_MoveAbsolute.CommandAborted := (fbMoveAbsolute.CommandAborted AND NOT fbAbsMovDyn2RiseEdge.Q)
-                                    OR (fbMoveAbsolute2.CommandAborted AND NOT fbAbsMovDyn1RiseEdge.Q);
-
-// Error IDs
-IF fbMoveAbsolute.Error THEN
-    _stAxis.stError.nMoveAbsoluteErrorID := fbMoveAbsolute.ErrorID; //Set the error
-    mMove_MoveAbsolute.ErrorID := fbMoveAbsolute.ErrorID;
-END_IF
-IF fbMoveAbsolute2.Error THEN
-    _stAxis.stError.nMoveAbsoluteErrorID := fbMoveAbsolute2.ErrorID; //Set the error
-    mMove_MoveAbsolute.ErrorID := fbMoveAbsolute2.ErrorID;
-END_IF
+    eMoveAbsolute2:
+        mMove_MoveAbsolute.Done := fbMoveAbsolute2.Done;
+        mMove_MoveAbsolute.Error := fbMoveAbsolute2.Error;
+        mMove_MoveAbsolute.CommandAborted := fbMoveAbsolute2.CommandAborted;
+        IF fbMoveAbsolute2.Error THEN
+            _stAxis.stError.nMoveAbsoluteErrorID := fbMoveAbsolute2.ErrorID;
+            mMove_MoveAbsolute.ErrorID := fbMoveAbsolute2.ErrorID;
+        END_IF
+END_CASE
 ]]></ST>
       </Implementation>
     </Method>
@@ -1158,10 +1212,15 @@ END_IF
       <Declaration><![CDATA[METHOD mMove_MoveModulo : ST_McStatus
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[IF _stAxis.stStatus.eInternalMotionCommand = E_MotionFunctions.eMoveModulo THEN
-    fbMoveModulo.Execute := bInternalExecute;
-    IF fbMoveModulo.Execute AND fbMoveModulo.Busy THEN
+        <ST><![CDATA[IF _stAxis.stStatus.eInternalMotionCommand = E_MotionFunctions.eMoveModulo
+    AND bInternalExecute
+THEN
+    IF NOT fbMoveModulo.Busy THEN
+        fbMoveModulo.Execute := TRUE;
+        eActiveMoveModulo := eMoveModulo1;
+    ELSE
         fbMoveModulo2.Execute := TRUE;
+        eActiveMoveModulo := eMoveModulo2;
     END_IF
 END_IF
 
@@ -1176,34 +1235,35 @@ fbMoveModulo2.Velocity := ABS(_stAxis.stControl.fVelocity);
 fbMoveModulo2.Acceleration := _stAxis.stControl.fAcceleration;
 fbMoveModulo2.Deceleration := _stAxis.stControl.fDeceleration;
 
-// Call both move absolute FB
+// Call both move modulo FBs
 fbMoveModulo(Axis := _stAxis.Axis);
 fbMoveModulo.Execute := FALSE;
 fbMoveModulo2(Axis := _stAxis.Axis);
 fbMoveModulo2.Execute := FALSE;
 
-// Status bits
+// Status bits (Active/Busy for both instances, final statuses from active instance only)
 mMove_MoveModulo.Active := fbMoveModulo.Active OR fbMoveModulo2.Active;
-mMove_MoveModulo.Done := fbMoveModulo.Done OR fbMoveModulo2.Done;
 mMove_MoveModulo.Busy := fbMoveModulo.Busy OR fbMoveModulo2.Busy;
-mMove_MoveModulo.Error := fbMoveModulo.Error OR fbMoveModulo2.Error;
 
-// Capture the CommandAborted for first scan if the other absolute move overtakes the current
-fbModMovDyn1RiseEdge(CLK:= fbMoveModulo.Busy AND fbMoveModulo2.CommandAborted, Q=>);
-fbModMovDyn2RiseEdge(CLK:= fbMoveModulo2.Busy AND fbMoveModulo.CommandAborted, Q=>);
-mMove_MoveModulo.CommandAborted := (fbMoveModulo.CommandAborted AND NOT fbModMovDyn2RiseEdge.Q)
-                                    OR (fbMoveModulo2.CommandAborted AND NOT fbModMovDyn1RiseEdge.Q);
+CASE eActiveMoveModulo OF
+    eMoveModulo1:
+        mMove_MoveModulo.Done := fbMoveModulo.Done;
+        mMove_MoveModulo.Error := fbMoveModulo.Error;
+        mMove_MoveModulo.CommandAborted := fbMoveModulo.CommandAborted;
+        IF fbMoveModulo.Error THEN
+            _stAxis.stError.nMoveModuloErrorID := fbMoveModulo.ErrorID;
+            mMove_MoveModulo.ErrorID := fbMoveModulo.ErrorID;
+        END_IF
 
-// Error IDs
-IF fbMoveModulo.Error THEN
-    _stAxis.stError.nMoveModuloErrorID := fbMoveModulo.ErrorID; //Set the error
-    mMove_MoveModulo.ErrorID := fbMoveModulo.ErrorID;
-END_IF
-
-IF fbMoveModulo2.Error THEN
-    _stAxis.stError.nMoveModuloErrorID := fbMoveModulo2.ErrorID; //Set the error
-    mMove_MoveModulo.ErrorID := fbMoveModulo2.ErrorID;
-END_IF
+    eMoveModulo2:
+        mMove_MoveModulo.Done := fbMoveModulo2.Done;
+        mMove_MoveModulo.Error := fbMoveModulo2.Error;
+        mMove_MoveModulo.CommandAborted := fbMoveModulo2.CommandAborted;
+        IF fbMoveModulo2.Error THEN
+            _stAxis.stError.nMoveModuloErrorID := fbMoveModulo2.ErrorID;
+            mMove_MoveModulo.ErrorID := fbMoveModulo2.ErrorID;
+        END_IF
+END_CASE
 ]]></ST>
       </Implementation>
     </Method>
@@ -1791,7 +1851,8 @@ VAR
 END_VAR
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[FOR i := nFIRST_ARRAY_INDEX_MOVE_COMMANDS TO nMCSTATUS_ARRAY_SIZE DO
+        <ST><![CDATA[//Any active motion or utility FB makes the axis busy
+FOR i := nFIRST_ARRAY_INDEX_BUSY TO nMCSTATUS_ARRAY_SIZE DO
     tmpBusy := astMcStatus[i]^.Busy OR tmpBusy;
 END_FOR
 mStatus_Busy := tmpBusy;
@@ -1806,7 +1867,13 @@ VAR
 END_VAR
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[FOR i := nFIRST_ARRAY_INDEX_MOVE_COMMANDS TO nMCSTATUS_ARRAY_SIZE DO
+        <ST><![CDATA[//Only the currently active motion FB may set CommandAborted.
+//Non-motion/utility FBs (10..19) bypass the CommandHandler, so their CommandAborted always counts.
+IF nActiveMotionIndex <> 0 THEN
+    tmpCmdAborted := astMcStatus[nActiveMotionIndex]^.CommandAborted;
+END_IF
+
+FOR i := nFIRST_ARRAY_INDEX_NON_MOVE_COMMANDS TO nMCSTATUS_ARRAY_SIZE DO
     tmpCmdAborted := astMcStatus[i]^.CommandAborted OR tmpCmdAborted;
 END_FOR
 
@@ -1825,10 +1892,16 @@ VAR
 END_VAR
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[FOR i := nFIRST_ARRAY_INDEX_MOVE_COMMANDS TO nLAST_ARRAY_INDEX_MOVE_COMMANDS DO
+        <ST><![CDATA[//Only the currently active motion FB may set Done.
+//Non-motion/utility FBs (10..15) bypass the CommandHandler, so their Done always counts.
+IF nActiveMotionIndex <> 0 THEN
+    tmpDone := astMcStatus[nActiveMotionIndex]^.Done;
+END_IF
+
+FOR i := nFIRST_ARRAY_INDEX_NON_MOVE_COMMANDS TO nLAST_ARRAY_INDEX_MOVE_COMMANDS DO
     tmpDone := astMcStatus[i]^.Done OR tmpDone;
 END_FOR
-//fbDoneRTrig(CLK:= mStatus_Done());
+
 fbDoneRTrig(CLK := tmpDone);
 IF fbDoneRTrig.Q THEN
     _stAxis.stStatus.bDone := TRUE;
