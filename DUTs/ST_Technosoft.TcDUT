@@ -1,0 +1,12 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1">
+  <DUT Name="ST_Technosoft" Id="{fcb29c57-2940-0bf6-09d3-d6592a0b4feb}">
+    <Declaration><![CDATA[TYPE ST_Technosoft :
+STRUCT
+    nAxisID: UINT;
+    stMotionError: ST_TechnosoftMotionError;
+END_STRUCT
+END_TYPE
+]]></Declaration>
+  </DUT>
+</TcPlcObject>
