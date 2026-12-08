@@ -12,6 +12,8 @@ VAR_OUTPUT
     bWDOG_IPC_PNOZ_OK: BOOL; //Watchdog between IPC and PNOZ (safety controller)
     bMotionEnableAllowed: BOOL;
     bMCCWatchdogFault: BOOL;
+    abMotorSafetyPermission: ARRAY[1..GVL_APP.nAXIS_NUM] OF BOOL;
+    abPneumaticSafetyPermission: ARRAY[1..GVL_APP.nPNEUMATIC_AXIS_NUM] OF BOOL;
 END_VAR
 VAR_IN_OUT
     stSafety: ST_Safety;
@@ -300,6 +302,18 @@ IF GVL_APP.nNUM_OF_TECHNOSOFT <> 0 THEN
             AND NOT astTechnosoftAxes[nIndex].stMotionError.bSTOActive;
     END_FOR
 END_IF
+
+//Publish final motor axis permissions
+FOR nAxis := 1 TO GVL_APP.nAXIS_NUM DO
+    abMotorSafetyPermission[nAxis] :=
+        GVL.astAxes[nAxis].stInputs.bSafetyPermission;
+END_FOR
+
+//Publish final pneumatic axis permissions
+FOR nAxis := 1 TO GVL_APP.nPNEUMATIC_AXIS_NUM DO
+    abPneumaticSafetyPermission[nAxis] :=
+        GVL.astPneumaticAxes[nAxis].stPneumaticAxisInputs.bSafetyPermission;
+END_FOR
 ]]></ST>
       </Implementation>
     </Method>

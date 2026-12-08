@@ -118,6 +118,11 @@ VAR
     bEnableCmdOld: BOOL := FALSE;
     bEnabledOld: BOOL := FALSE;
     bEnableAmpCmd: BOOL := FALSE;
+
+    //Stop before removing enable after permission loss
+    tonSafetyStop: TON;
+    bSafetyStopActive: BOOL;
+    bSafetyDisableRequired: BOOL;
 END_VAR
 
 VAR CONSTANT
@@ -962,6 +967,47 @@ END_IF
 fbResetFinishedRiseEdge(CLK:=fbReset.Done OR fbReset.Error);
 IF fbResetFinishedRiseEdge.Q OR fbReset.Done THEN
     _stAxis.stControl.bReset := FALSE;
+END_IF
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="mControl_SafetyStop" Id="{56654334-3d49-070e-0f0c-0d0787f81557}" FolderPath="Control Methods\">
+      <Declaration><![CDATA[METHOD mControl_SafetyStop
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[//Reset the disable latch after completing the previous sequence
+IF NOT bSafetyStopActive THEN
+    bSafetyDisableRequired := FALSE;
+END_IF
+
+//Latch permission loss until the axis has been disabled
+IF NOT _stAxis.stInputs.bSafetyPermission THEN
+    bSafetyStopActive := TRUE;
+END_IF
+
+tonSafetyStop(IN := bSafetyStopActive, PT := _stAxis.stConfig.tSafetyStopTime);
+
+IF NOT bSafetyStopActive THEN
+    RETURN;
+END_IF
+
+//Request a stop while the axis is enabled
+_stAxis.stControl.bStop := NOT _stAxis.Axis.Status.Disabled;
+
+//Latch disable on stop done or timeout
+IF fbStop.Done OR tonSafetyStop.Q THEN
+    bSafetyDisableRequired := TRUE;
+END_IF
+
+IF bSafetyDisableRequired THEN
+    _stAxis.stControl.bEnable := FALSE;
+END_IF
+
+//Release the sequence after permission returns and the stop lock clears
+IF _stAxis.stInputs.bSafetyPermission
+    AND _stAxis.Axis.Status.Disabled
+    AND NOT fbStop.Busy THEN
+    bSafetyStopActive := FALSE;
 END_IF
 ]]></ST>
       </Implementation>
@@ -1995,6 +2041,7 @@ stMcStatusReadWriteCoE := mParameters_ReadWriteCoE();
 
 mControl_LimitHitTimer();
 mControl_LimitLinking();
+mControl_SafetyStop();
 stMcStatusCommandHandler := mControl_CommandHandler(
     bAxisPermittedToMove := _stAxis.stStatus.bAxisReadyToMove
         AND (_stAxis.stStatus.bFwEnabled OR _stAxis.stStatus.bBwEnabled),
