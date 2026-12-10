@@ -1,7 +1,8 @@
 ﻿<?xml version="1.0" encoding="utf-8"?>
 <TcPlcObject Version="1.1.0.1">
   <POU Name="FB_PneumaticAxis" Id="{0ba43c5d-0b1b-4802-81a2-a56c90343a83}" SpecialFunc="None">
-    <Declaration><![CDATA[FUNCTION_BLOCK FB_PneumaticAxis
+    <Declaration><![CDATA[{attribute 'reflection'}
+FUNCTION_BLOCK FB_PneumaticAxis
 
 VAR
     _stPneumaticAxis: REFERENCE TO ST_PneumaticAxisStruct;
@@ -23,6 +24,7 @@ VAR
     bPSSPermitNeeded: BOOL;
     bPSSPermitMissing: BOOL;
     bInterlockRequest: BOOL;
+    bInvalidReference: BOOL;
 
     tonInitializeTimer: TON := (IN := TRUE, PT := tINIT);
 
@@ -30,6 +32,10 @@ VAR
     tonErrorAutoReset: TON := (PT := tAUTO_ERROR_RESET);
     rtrigReset: R_TRIG;
     artrigMoveCommand: ARRAY [eVALVE_OFF..eVALVE_ON] OF R_TRIG;
+
+    {attribute 'instance-path'}
+    {attribute 'noinit'}
+    sInstancePath: T_MaxString;
 END_VAR
 VAR CONSTANT
     eVALVE_OFF: E_PneumaticAxisValveState := E_PneumaticAxisValveState.eValveOff;
@@ -238,7 +244,17 @@ END_IF
 ]]></Declaration>
       <Implementation>
         <ST><![CDATA[IF NOT __ISVALIDREF(_stPneumaticAxis) THEN
+    IF NOT bInvalidReference THEN
+        bInvalidReference := TRUE;
+        ADSLOGSTR(
+            msgCtrlMask := ADSLOG_MSGTYPE_ERROR,
+            msgFmtStr := '%s has an invalid reference',
+            strArg := sInstancePath);
+    END_IF
+
     RETURN;
+ELSE
+    bInvalidReference := FALSE;
 END_IF
 
 tonInitializeTimer();
