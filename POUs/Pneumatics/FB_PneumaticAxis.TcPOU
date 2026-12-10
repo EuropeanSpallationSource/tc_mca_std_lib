@@ -15,7 +15,7 @@ VAR
     eActValveState: E_PneumaticAxisValveState := eVALVE_OFF;
 
     abEndSwitch: ARRAY [eVALVE_OFF..eVALVE_ON] OF BOOL;
-    anMoveTimeLimit: ARRAY [eVALVE_OFF..eVALVE_ON] OF INT;
+    afMoveTimeLimit: ARRAY [eVALVE_OFF..eVALVE_ON] OF REAL;
     abMoveCommand: ARRAY [eVALVE_OFF..eVALVE_ON] OF BOOL;
     atonMoving: ARRAY [eVALVE_OFF..eVALVE_ON] OF TON;
     afElapsedTime: ARRAY [eVALVE_OFF..eVALVE_ON] OF REAL;
@@ -147,7 +147,7 @@ END_IF
 //Call
 atonMoving[eValve](
     IN := bStart,
-    PT := INT_TO_TIME(anMoveTimeLimit[eValve] * 1000));
+    PT := REAL_TO_TIME(MAX(afMoveTimeLimit[eValve], 0.0) * 1000.0));
 
 ]]></ST>
       </Implementation>
@@ -299,8 +299,8 @@ abEndSwitch[eVALVE_OFF] := _stPneumaticAxis.stPneumaticAxisInputs.bEndSwitchValv
 abEndSwitch[eVALVE_ON] := _stPneumaticAxis.stPneumaticAxisInputs.bEndSwitchValveOn;
 
 //Move Time
-anMoveTimeLimit[eVALVE_OFF] := _stConfig.nTimeLimitMovingWithValveOff;
-anMoveTimeLimit[eVALVE_ON] := _stConfig.nTimeLimitMovingWithValveOn;
+afMoveTimeLimit[eVALVE_OFF] := _stConfig.fTimeLimitMovingWithValveOff;
+afMoveTimeLimit[eVALVE_ON] := _stConfig.fTimeLimitMovingWithValveOn;
 
 //Move Command
 artrigMoveCommand[eVALVE_OFF](

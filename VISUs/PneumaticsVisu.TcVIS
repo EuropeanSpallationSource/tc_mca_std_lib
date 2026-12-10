@@ -1338,7 +1338,7 @@
                     </o>
                     <o>
                       <v n="Id">390574330L</v>
-                      <v n="Value">"%d"</v>
+                      <v n="Value">"%2.3f"</v>
                     </o>
                     <o>
                       <v n="Id">2597686782L</v>
@@ -1346,11 +1346,11 @@
                     </o>
                     <o>
                       <v n="Id">2477733581L</v>
-                      <v n="Value">"GVL.astPneumaticAxes[MAIN.hmiPneumaticAxisSelection].stPneumaticAxisConfig.nTimeLimitMovingWithValveOn"</v>
+                      <v n="Value">"GVL.astPneumaticAxes[MAIN.hmiPneumaticAxisSelection].stPneumaticAxisConfig.fTimeLimitMovingWithValveOn"</v>
                     </o>
                     <o>
                       <v n="Id">823443203L</v>
-                      <v n="Value">"982"</v>
+                      <v n="Value">"17"</v>
                     </o>
                   </l>
                 </o>
@@ -1366,8 +1366,8 @@
                     <o>
                       <v n="InputBoxVariable">"GVL.astPneumaticAxes[MAIN.hmiPneumaticAxisSelection].stPneumaticAxisStruct.stPneumaticAxisConfig.nTimeToExtend"</v>
                       <v n="InputType">"Default"</v>
-                      <v n="InputBoxMin">""</v>
-                      <v n="InputBoxMax">""</v>
+                      <v n="InputBoxMin">"0"</v>
+                      <v n="InputBoxMax">"60000"</v>
                       <v n="InputBoxDialogTitle">""</v>
                       <v n="Password">false</v>
                       <v n="UseTextOutputVariable">true</v>
@@ -3539,7 +3539,7 @@
                     </o>
                     <o>
                       <v n="Id">390574330L</v>
-                      <v n="Value">"%d"</v>
+                      <v n="Value">"%2.3f"</v>
                     </o>
                     <o>
                       <v n="Id">2597686782L</v>
@@ -3547,11 +3547,11 @@
                     </o>
                     <o>
                       <v n="Id">2477733581L</v>
-                      <v n="Value">"GVL.astPneumaticAxes[MAIN.hmiPneumaticAxisSelection].stPneumaticAxisConfig.nTimeLimitMovingWithValveOff"</v>
+                      <v n="Value">"GVL.astPneumaticAxes[MAIN.hmiPneumaticAxisSelection].stPneumaticAxisConfig.fTimeLimitMovingWithValveOff"</v>
                     </o>
                     <o>
                       <v n="Id">823443203L</v>
-                      <v n="Value">"982"</v>
+                      <v n="Value">"17"</v>
                     </o>
                   </l>
                 </o>
@@ -3567,8 +3567,8 @@
                     <o>
                       <v n="InputBoxVariable">"GVL.astPneumaticAxes[MAIN.hmiPneumaticAxisSelection].stPneumaticAxisStruct.stPneumaticAxisConfig.nTimeToRetract"</v>
                       <v n="InputType">"Default"</v>
-                      <v n="InputBoxMin">""</v>
-                      <v n="InputBoxMax">""</v>
+                      <v n="InputBoxMin">"0"</v>
+                      <v n="InputBoxMax">"60000"</v>
                       <v n="InputBoxDialogTitle">""</v>
                       <v n="Password">false</v>
                       <v n="UseTextOutputVariable">true</v>
