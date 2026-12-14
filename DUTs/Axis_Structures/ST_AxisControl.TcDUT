@@ -9,6 +9,7 @@ STRUCT
     bExecute: BOOL; //Trigger to execute a motion function block
     bReset: BOOL; //Reset axis from Error state
     bStop: BOOL; //Stop the axis movement
+    bFastAxisStop: BOOL; //Fast axis stop of the movement
     bHalt: BOOL; //Halt the axis movement
     bEnable: BOOL; //Enable axis drive
     bInterlockFwd: BOOL := FALSE; //Enable interlock for forward movement

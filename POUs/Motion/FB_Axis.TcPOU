@@ -118,6 +118,12 @@ VAR
     bEnableCmdOld: BOOL := FALSE;
     bEnabledOld: BOOL := FALSE;
     bEnableAmpCmd: BOOL := FALSE;
+
+    //Stop before removing software enable after permission loss
+    tonSafetyStop: TON;
+    bSafetyStopActive: BOOL;
+    bSafetyDisableRequired: BOOL;
+    bFastAxisStopEnabled: BOOL;
 END_VAR
 
 VAR CONSTANT

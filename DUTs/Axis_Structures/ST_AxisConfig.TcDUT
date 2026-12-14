@@ -75,6 +75,9 @@ STRUCT
     fTargetPositionWindow: LREAL; //Read only - AxisTargetPositionWindow
 
     stDriveInfo: ST_DriveInfo; //Drive info to e.g. deduce if current axis is connected to Sercos interface
+
+    tSafetyStopTime: TIME := T#150MS; //Default time before contactors open, each contactor group can have individual times
+    bFastAxisStopEnabled: BOOL := FALSE;
 END_STRUCT
 END_TYPE
 ]]></Declaration>
