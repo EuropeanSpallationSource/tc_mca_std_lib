@@ -873,7 +873,7 @@ END_FOR
       <Implementation>
         <ST><![CDATA[stMcStatusTempDisable := mControl_TemperatureDisable(_stAxis.stConfig.bEnableTemperatureDisable);
 
-IF _stAxis.stStatus.bHighTempAxisDisabled OR NOT _stAxis.stInputs.bSafetyPermission THEN
+IF _stAxis.stStatus.bHighTempAxisDisabled OR bSafetyDisableRequired THEN
     _stAxis.stControl.bEnable := FALSE;
 END_IF
 
@@ -968,6 +968,68 @@ END_IF
 fbResetFinishedRiseEdge(CLK:=fbReset.Done OR fbReset.Error);
 IF fbResetFinishedRiseEdge.Q OR fbReset.Done THEN
     _stAxis.stControl.bReset := FALSE;
+END_IF
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="mControl_SafetyStop" Id="{2e759064-a439-07a4-2d79-94811dd1b2e8}" FolderPath="Control Methods\">
+      <Declaration><![CDATA[METHOD mControl_SafetyStop
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[//Prepare for the next stop sequence
+IF NOT bSafetyStopActive THEN
+    bSafetyDisableRequired := FALSE;
+    bFastAxisStopEnabled := _stAxis.stConfig.bFastAxisStopEnabled;
+END_IF
+
+//Latch permission loss
+IF NOT _stAxis.stInputs.bSafetyPermission THEN
+    bSafetyStopActive := TRUE;
+END_IF
+
+tonSafetyStop(IN := bSafetyStopActive, PT := _stAxis.stConfig.tSafetyStopTime);
+
+//Drive the fast-stop request, including clearing it when inactive
+_stAxis.stControl.bFastAxisStop := bSafetyStopActive AND bFastAxisStopEnabled;
+
+IF NOT bSafetyStopActive THEN
+    RETURN;
+END_IF
+
+//Normal stop path
+IF NOT bFastAxisStopEnabled THEN
+    _stAxis.stControl.bStop := NOT _stAxis.Axis.Status.Disabled;
+END_IF
+
+//Latch disable on standstill or timeout
+//MC_Stop.Done applies only to the normal stop path
+IF _stAxis.Axis.Status.StandStill
+    OR _stAxis.Axis.Status.Disabled
+    OR (
+        NOT bFastAxisStopEnabled
+        AND fbStop.Done
+        AND _stAxis.Axis.Status.Stopping
+    )
+    OR tonSafetyStop.Q THEN
+
+    bSafetyDisableRequired := TRUE;
+END_IF
+
+//Withdraw the enable request
+IF bSafetyDisableRequired THEN
+    _stAxis.stControl.bEnable := FALSE;
+END_IF
+
+//Release stop requests once disabled
+IF _stAxis.Axis.Status.Disabled THEN
+    _stAxis.stControl.bStop := FALSE;
+
+    IF _stAxis.stInputs.bSafetyPermission
+        AND NOT fbStop.Busy THEN
+
+        bSafetyStopActive := FALSE;
+        _stAxis.stControl.bFastAxisStop := FALSE;
+    END_IF
 END_IF
 ]]></ST>
       </Implementation>
@@ -1293,8 +1355,8 @@ IF fbStop.Error THEN
 END_IF
 
 //Execution of fbStop ended
-fbStopFinishedRiseEdge(CLK:=fbStop.Done OR fbStop.Error OR fbStop.CommandAborted);
-IF fbStopFinishedRiseEdge.Q THEN
+fbStopFinishedRiseEdge(CLK := fbStop.Done OR fbStop.Error OR fbStop.CommandAborted);
+IF fbStopFinishedRiseEdge.Q AND NOT bSafetyStopActive THEN
     _stAxis.stControl.bStop := FALSE;
 END_IF
 ]]></ST>
@@ -2001,6 +2063,7 @@ stMcStatusReadWriteCoE := mParameters_ReadWriteCoE();
 
 mControl_LimitHitTimer();
 mControl_LimitLinking();
+mControl_SafetyStop();
 stMcStatusCommandHandler := mControl_CommandHandler(
     bAxisPermittedToMove := _stAxis.stStatus.bAxisReadyToMove
         AND (_stAxis.stStatus.bFwEnabled OR _stAxis.stStatus.bBwEnabled),
