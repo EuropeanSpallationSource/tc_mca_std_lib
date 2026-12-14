@@ -121,6 +121,10 @@ CASE eStep OF
                         pData^.eDeviceType := E_PNOZDeviceType.e4DI4DOR;
                         pData^.sName := 'EF 4DI4DOR';
 
+                    WORD#16#00A7:
+                        pData^.eDeviceType := E_PNOZDeviceType.eMultiLink;
+                        pData^.sName := 'EF Multi Link';
+
                 ELSE
                     pData^.eDeviceType := E_PNOZDeviceType.eNone;
                     pData^.sName := 'None';
