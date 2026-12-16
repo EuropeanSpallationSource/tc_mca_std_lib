@@ -36,7 +36,7 @@ VAR
     fbMoveVelocity: MC_MoveVelocity;
     stMcStatusMoveVelocity: ST_McStatus;
 
-    fbMoveModulo: MC_MoveModulo;
+    fbMoveModulo1: MC_MoveModulo;
     fbMoveModulo2: MC_MoveModulo;
     eActiveMoveModulo: (eMoveModulo1, eMoveModulo2) := eMoveModulo1;
     stMcStatusMoveModulo: ST_McStatus;
@@ -1215,8 +1215,8 @@ END_CASE
         <ST><![CDATA[IF _stAxis.stStatus.eInternalMotionCommand = E_MotionFunctions.eMoveModulo
     AND bInternalExecute
 THEN
-    IF NOT fbMoveModulo.Busy THEN
-        fbMoveModulo.Execute := TRUE;
+    IF NOT fbMoveModulo1.Busy THEN
+        fbMoveModulo1.Execute := TRUE;
         eActiveMoveModulo := eMoveModulo1;
     ELSE
         fbMoveModulo2.Execute := TRUE;
@@ -1225,10 +1225,10 @@ THEN
 END_IF
 
 // Parameters
-fbMoveModulo.Position := _stAxis.stControl.fPosition;
-fbMoveModulo.Velocity := ABS(_stAxis.stControl.fVelocity);
-fbMoveModulo.Acceleration := _stAxis.stControl.fAcceleration;
-fbMoveModulo.Deceleration := _stAxis.stControl.fDeceleration;
+fbMoveModulo1.Position := _stAxis.stControl.fPosition;
+fbMoveModulo1.Velocity := ABS(_stAxis.stControl.fVelocity);
+fbMoveModulo1.Acceleration := _stAxis.stControl.fAcceleration;
+fbMoveModulo1.Deceleration := _stAxis.stControl.fDeceleration;
 
 fbMoveModulo2.Position := _stAxis.stControl.fPosition;
 fbMoveModulo2.Velocity := ABS(_stAxis.stControl.fVelocity);
@@ -1236,23 +1236,23 @@ fbMoveModulo2.Acceleration := _stAxis.stControl.fAcceleration;
 fbMoveModulo2.Deceleration := _stAxis.stControl.fDeceleration;
 
 //Call both move modulo FBs
-fbMoveModulo(Axis := _stAxis.Axis);
-fbMoveModulo.Execute := FALSE;
+fbMoveModulo1(Axis := _stAxis.Axis);
+fbMoveModulo1.Execute := FALSE;
 fbMoveModulo2(Axis := _stAxis.Axis);
 fbMoveModulo2.Execute := FALSE;
 
 //Status bits (Active/Busy for both instances, final statuses from active instance only)
-mMove_MoveModulo.Active := fbMoveModulo.Active OR fbMoveModulo2.Active;
-mMove_MoveModulo.Busy := fbMoveModulo.Busy OR fbMoveModulo2.Busy;
+mMove_MoveModulo.Active := fbMoveModulo1.Active OR fbMoveModulo2.Active;
+mMove_MoveModulo.Busy := fbMoveModulo1.Busy OR fbMoveModulo2.Busy;
 
 CASE eActiveMoveModulo OF
     eMoveModulo1:
-        mMove_MoveModulo.Done := fbMoveModulo.Done;
-        mMove_MoveModulo.Error := fbMoveModulo.Error;
-        mMove_MoveModulo.CommandAborted := fbMoveModulo.CommandAborted;
-        IF fbMoveModulo.Error THEN
-            _stAxis.stError.nMoveModuloErrorID := fbMoveModulo.ErrorID;
-            mMove_MoveModulo.ErrorID := fbMoveModulo.ErrorID;
+        mMove_MoveModulo.Done := fbMoveModulo1.Done;
+        mMove_MoveModulo.Error := fbMoveModulo1.Error;
+        mMove_MoveModulo.CommandAborted := fbMoveModulo1.CommandAborted;
+        IF fbMoveModulo1.Error THEN
+            _stAxis.stError.nMoveModuloErrorID := fbMoveModulo1.ErrorID;
+            mMove_MoveModulo.ErrorID := fbMoveModulo1.ErrorID;
         END_IF
 
     eMoveModulo2:
