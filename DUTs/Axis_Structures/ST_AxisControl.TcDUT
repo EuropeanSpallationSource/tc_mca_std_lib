@@ -11,6 +11,8 @@ STRUCT
     bStop: BOOL; //Stop the axis movement
     bHalt: BOOL; //Halt the axis movement
     bEnable: BOOL; //Enable axis drive
+    bInterlockCyclicFwd: BOOL := FALSE; //Enable interlock for forward movement (resets at end of cycle, use with S= syntax)
+    bInterlockCyclicBwd: BOOL := FALSE; //Enable interlock for backward movement (resets at end of cycle, use with S= syntax)
     bInterlockFwd: BOOL := FALSE; //Enable interlock for forward movement
     bInterlockBwd: BOOL := FALSE; //Enable interlock for backward movement
     eCommand: E_MotionFunctions; //Specifies the motion function to execute
